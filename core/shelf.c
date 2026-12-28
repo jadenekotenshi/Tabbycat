@@ -243,6 +243,18 @@ int sh_is_app(const char *path)
     return n > 4 && !strncmp(b + n - 4, ".app", 4);
 }
 
+int sh_fits(const char *path, const char *folder)
+{
+    int n = (int)strlen(path), dir;
+
+    while (n > 1 && path[n - 1] == '/') n--;
+    if (n == 1) return 0;                       /* "/" */
+    if (!strncmp(folder, path, n) && (!folder[n] || folder[n] == '/')) return 0;
+    for (dir = n; dir > 0 && path[dir - 1] != '/'; dir--) ;
+    if (dir > 1) dir--;                         /* keeps the "/" of the root only */
+    return strncmp(folder, path, dir) || folder[dir];
+}
+
 /* ---- the file ----
  * One "key value" per line.  A backslash is written \\ and a newline \n: both can be in a file name. */
 
@@ -469,13 +481,13 @@ int sh_drop_slot(const shelf *s, int x)
     return k > t->nitems ? t->nitems : k;
 }
 
-/* Only the icon's own width counts: between two applications there is still room to put something. */
-int sh_drop_app(const shelf *s, int x, int y)
+/* Only the icon's own width counts: between two items there is still room to put something. */
+int sh_drop_on(const shelf *s, int x, int y)
 {
     sh_rect r;
     int i;
 
-    if (sh_hit(s, x, y, &i) != SH_ITEM || !sh_is_app(s->tabs[s->current].items[i].path)) return -1;
+    if (sh_hit(s, x, y, &i) != SH_ITEM) return -1;
     sh_item_rect(s, i, &r);
     x -= r.x + (r.w - SH_ICON) / 2;
     return x >= 0 && x < SH_ICON ? i : -1;

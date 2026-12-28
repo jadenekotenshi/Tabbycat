@@ -117,7 +117,7 @@ int main(void)
     OK(sh_height(u) == SH_TAB_H && sh_hit(u, 30, 3, &idx) == SH_TAB && idx == 0);
     OK(sh_hit(u, 30, 40, &idx) == SH_NOTHING);
 
-    /* dropping on an application */
+    /* dropping on an item */
     OK(sh_is_app("/a/B.app") && !sh_is_app("/a/.app") && !sh_is_app("/a.app/b") && !sh_is_app("/a/app") && !sh_is_app("/"));
     u->collapsed = 0;
     sh_put(u, 1, "/x/file", -1);
@@ -125,11 +125,15 @@ int main(void)
     sh_put(u, 1, "/x/Mail.app", -1);
     for (i = 0; i < u->width; i++) {
         int k = (i - 4) / SH_CELL_W, in = i >= 4 ? (i - 4) % SH_CELL_W : 0;
-        OK(sh_drop_app(u, i, 40) == ((k == 1 || k == 2) && in >= 19 && in < 67 ? k : -1));
+        OK(sh_drop_on(u, i, 40) == (k <= 2 && in >= 19 && in < 67 ? k : -1));
     }
-    OK(sh_drop_app(u, 4 + SH_CELL_W + 40, SH_BODY_H + 3) == -1);
+    OK(sh_drop_on(u, 4 + SH_CELL_W + 40, SH_BODY_H + 3) == -1);
     u->collapsed = 1;
-    OK(sh_drop_app(u, 4 + SH_CELL_W + 40, 5) == -1);
+    OK(sh_drop_on(u, 4 + SH_CELL_W + 40, 5) == -1);
+
+    OK(sh_fits("/a/b", "/c") && sh_fits("/a/b", "/a/bc") && sh_fits("/a/b/", "/") && sh_fits("/ab", "/a"));
+    OK(!sh_fits("/a/b", "/a") && !sh_fits("/a/b/", "/a") && !sh_fits("/a", "/"));       /* there already */
+    OK(!sh_fits("/a/b", "/a/b") && !sh_fits("/a/b", "/a/b/c") && !sh_fits("/a/b/", "/a/b/c") && !sh_fits("/", "/a"));
 
     /* random operations */
     srand(1);

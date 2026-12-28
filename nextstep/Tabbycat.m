@@ -15,7 +15,7 @@
 #include "../core/track.h"
 #include "../ui/draw.h"
 
-#define VERSION "0.3"
+#define VERSION "0.4"
 #define HOVER   0.6             /* seconds over a tab, while dragging, before it comes to the front */
 #define WATCH   3.0             /* seconds between looks at whether the files are still there */
 #define SLICE   40              /* a search for a lost one works this many milliseconds, */
@@ -32,56 +32,62 @@ static char shelfFile[1024];
  * up, half a minute later.  So nothing is asked before the drag is over; see -settle:. */
 static BOOL dragging = NO;
 static BOOL clicking = NO;      /* in -mouseDown:, which remembers an item by its place */
-static char **opens;            /* application, file, application, file: for after the drag */
-static int nopens;
+static HashTable *folders;      /* paths that are folders to the user: not .app, .rtfd and the like */
+typedef struct { const char *what; char *with, *file; } job;
+static job *later;              /* for after the drag */
+static int nlater;
+#define OPEN "open"             /* or one of the Workspace Manager's operations */
 
 static NXImage *icon_for(const char *path)
 {
     NXImage *im = (NXImage *)[icons valueForKey:path];
+    char *app = NULL;
+    NXAtom type = NULL;
 
     if (!im && !dragging) {
         im = [[Application workspace] getIconForFile:path];
         if (im) [icons insertKey:NXUniqueString(path) value:(void *)im];
+        [folders removeKey:path];
+        if ([[Application workspace] getInfoForFile:path application:&app type:&type] && type &&
+            (!strcmp(type, NXDirectoryFileType) || !strcmp(type, NXFilesystemFileType)))
+            [folders insertKey:NXUniqueString(path) value:(void *)1];
     }
     return im;
 }
 
-/* Keeps a file for openDropped. */
-static BOOL open_later(const char *app, const char *file)
+/* Keeps something for -doLater. */
+static BOOL do_later(const char *what, const char *with, const char *file)
 {
-    char **p = (char **)(opens ? realloc(opens, (nopens + 2) * sizeof(char *)) : malloc(2 * sizeof(char *)));
+    job *p = (job *)(later ? realloc(later, (nlater + 1) * sizeof(job)) : malloc(sizeof(job)));
 
     if (!p) return NO;
-    opens = p;
-    opens[nopens++] = NXCopyStringBuffer(app);
-    opens[nopens++] = NXCopyStringBuffer(file);
+    later = p;
+    later[nlater].what = what;
+    later[nlater].with = NXCopyStringBuffer(with);
+    later[nlater].file = NXCopyStringBuffer(file);
+    nlater++;
     return YES;
 }
 
-/* The paths being dragged, with tabs between them; free() it.  NULL if there are none. */
+/* The paths being dragged, one after the other, and an empty one; free() it.  NULL if there are none. */
 static char *dragged_paths(id <NXDraggingInfo> sender)
 {
     Pasteboard *pb = [sender draggingPasteboard];
     char *data = NULL, *copy;
-    int len = 0;
+    int len = 0, i;
 
     if (![pb readType:NXFilenamePboardType data:&data length:&len] || !data) return NULL;
-    copy = (char *)malloc(len + 1);
+    copy = (char *)malloc(len + 2);
     if (copy) {
-        memcpy(copy, data, len);
-        copy[len] = '\0';
+        for (i = 0; i < len; i++) copy[i] = data[i] == '\t' ? '\0' : data[i];
+        copy[len] = copy[len + 1] = '\0';
     }
     [pb deallocatePasteboardData:data length:len];
     return copy;
 }
 
-/* Cuts the first path off; returns the rest, or NULL after the last one. */
-static char *cut(char *p)
-{
-    p = strchr(p, '\t');
-    if (p) *p++ = '\0';
-    return p;
-}
+/* The length of the folder part of a path, with its last "/". */
+static int dir_length(const char *path) { return strrchr(path, '/') - path + 1; }
 
 static double seconds(void)
 {
@@ -140,9 +146,12 @@ static dr_front front = { use_font, text_width, file_exists, draw_icon };
 {
     int selected;               /* item of the current tab, or -1 */
     int dropTab, dropSlot;      /* where a drag would land, or -1 */
-    int dropApp;                /* or the application that would open it, or -1 */
+    int dropOn;                 /* or the application or folder that would get it, or -1 */
+    const char *verb;           /* and what would be done then */
+    char *carried;              /* the paths in the drag, see dragged_paths */
     BOOL over;                  /* a drag is over the shelf now */
-    BOOL carriesApp;            /* and there is an application in it */
+    BOOL carriesApp;            /* and there is an application in it, */
+    BOOL rearranging;           /* or an application or folder from the shelf itself */
     sh_search *search;          /* for files that have been moved, or NULL */
     int slices;                 /* of it since the last look at the others */
     int dragTab, dragItem;      /* the item being dragged from here, or -1 */
@@ -152,7 +161,7 @@ static dr_front front = { use_font, text_width, file_exists, draw_icon };
 - (int)selected;
 - changed;                      /* save, and show it */
 - settle:sender;
-- openDropped;
+- doLater;
 - watch:sender;
 - resize;
 - selectTab:(int)t;
@@ -180,7 +189,7 @@ static Controller *controller;
     const char *types[1];
 
     [super initFrame:f];
-    selected = dropTab = dropSlot = dropApp = dragTab = dragItem = hoverTab = -1;
+    selected = dropTab = dropSlot = dropOn = dragTab = dragItem = hoverTab = -1;
     types[0] = NXFilenamePboardType;
     [self registerForDraggedTypes:types count:1];
     [self setOpaque:YES];
@@ -192,7 +201,7 @@ static Controller *controller;
 
 - drawSelf:(const NXRect *)rects :(int)n
 {
-    dr_shelf(sh, &front, dropApp >= 0 ? dropApp : selected, dropTab, dropSlot);
+    dr_shelf(sh, &front, dropOn >= 0 ? dropOn : selected, dropTab, dropSlot);
     return self;
 }
 
@@ -213,7 +222,7 @@ static Controller *controller;
 /* Looks whether the files are still where they were, and for those that are not. */
 - watch:sender
 {
-    int r, n = 0;
+    int r, t, i, n = 0;
 
     if (!dragging && !over && !clicking) {
         if (!search || ++slices * PAUSE >= WATCH) {
@@ -230,6 +239,10 @@ static Controller *controller;
             if (!n) sh_save(sh, shelfFile);     /* that it was not found */
         }
         if (n) { selected = -1; [self changed]; }
+        /* during a drag it is too late to ask for what is on the other tabs */
+        for (t = 0; t < sh->ntabs; t++)
+            for (i = 0; i < sh->tabs[t].nitems; i++)
+                if (file_exists(sh->tabs[t].items[i].path)) icon_for(sh->tabs[t].items[i].path);
     }
     return [self perform:@selector(watch:) with:self afterDelay:(int)((search ? PAUSE : WATCH) * 1000) cancelPrevious:YES];
 }
@@ -320,14 +333,33 @@ static Controller *controller;
 
 /* ---- dragging to the shelf ---- */
 
+/* What dropping the files on item i would do to them, or NULL. */
+- (const char *)verbFor:(int)i mask:(int)mask
+{
+    const char *c = sh->tabs[sh->current].items[i].path, *p;
+
+    if (rearranging || !file_exists(c) || !carried || !*carried) return NULL;
+    if (sh_is_app(c)) return carriesApp ? NULL : OPEN;  /* applications do not open each other */
+    if (![folders isKey:c] || access(c, 2) != 0) return NULL;
+    for (p = carried; *p; p += strlen(p) + 1)
+        if (*p != '/' || !sh_fits(p, c)) return NULL;
+    /* the mask says which of Command, Alternate and Control are down, if any */
+    if (mask & NX_DragOperationGeneric)
+        return (mask & NX_DragOperationCopy) && !sh_same_disk(carried, c) ? WSM_COPY_OPERATION : WSM_MOVE_OPERATION;
+    if (mask & NX_DragOperationCopy) return WSM_COPY_OPERATION;
+    if (mask & NX_DragOperationLink) return WSM_LINK_OPERATION;
+    return NULL;
+}
+
 - (NXDragOperation)track:(id <NXDraggingInfo>)sender
 {
     NXPoint p = [sender draggingLocation];
     int mask = [sender draggingSourceOperationMask];
     const char *types[1];
     double now = seconds();
-    int i, tab = -1, slot = -1, app = -1;
+    int i, tab = -1, slot = -1, on = -1;
 
+    verb = NULL;
     types[0] = NXFilenamePboardType;
     if (![[sender draggingPasteboard] findAvailableTypeFrom:types num:1]) return NX_DragOperationNone;
     [self convertPoint:&p fromView:nil];
@@ -339,19 +371,22 @@ static Controller *controller;
         hoverTab = -1;
         if (sh->collapsed) tab = sh->current;
         else {
-            /* applications are never opened with each other, so that they can be rearranged */
-            if (!carriesApp) app = sh_drop_app(sh, (int)p.x, (int)p.y);
-            if (app >= 0 && !file_exists(sh->tabs[sh->current].items[app].path)) app = -1;
-            if (app < 0) slot = sh_drop_slot(sh, (int)p.x);
+            on = sh_drop_on(sh, (int)p.x, (int)p.y);
+            if (on >= 0) verb = [self verbFor:on mask:mask];
+            if (!verb) on = -1;
+            if (on < 0) slot = sh_drop_slot(sh, (int)p.x);
         }
     }
-    if (tab != dropTab || slot != dropSlot || app != dropApp) {
-        dropApp = app;
+    if (tab != dropTab || slot != dropSlot || on != dropOn) {
+        dropOn = on;
         dropTab = tab;
         dropSlot = slot;
         [self display];
     }
-    /* the file itself stays where it is, whatever the cursor says */
+    if (verb && !strcmp(verb, WSM_MOVE_OPERATION)) return NX_DragOperationGeneric;
+    if (verb && !strcmp(verb, WSM_COPY_OPERATION)) return NX_DragOperationCopy;
+    if (verb && !strcmp(verb, WSM_LINK_OPERATION)) return NX_DragOperationLink;
+    /* else the file itself stays where it is, whatever the cursor says */
     if (mask & NX_DragOperationGeneric) return NX_DragOperationGeneric;
     if (mask & NX_DragOperationLink) return NX_DragOperationLink;
     if (mask & NX_DragOperationCopy) return NX_DragOperationCopy;
@@ -364,49 +399,83 @@ static Controller *controller;
     if (over) return self;                      /* the next drag is here already: it settles too */
     dragging = NO;
     [self changed];
-    return [self openDropped];
+    return [self doLater];
 }
 
-- openDropped
+- doLater
 {
-    char **todo = opens;
-    int n = nopens, k;
-    BOOL some = NO, all = YES;
+    char *names, dir[1100];
+    job *todo = later;          /* another drag may begin while the Workspace Manager works */
+    const char *clash = NULL, *in = NULL;
+    int n = nlater, k, first, len, d, clashes = 0;
+    BOOL opened = NO, all = YES;
 
-    opens = NULL;
-    nopens = 0;
-    if (!n) return self;
-    [NXApp activateSelf:YES];                   /* only the active application can give its turn away */
-    for (k = 0; k < n; k += 2) {
-        if ([[Application workspace] openFile:todo[k + 1] withApplication:todo[k]]) some = YES;
-        else all = NO;
-        free(todo[k]);
-        free(todo[k + 1]);
+    later = NULL;
+    nlater = 0;
+    for (k = 0; k < n; k++) {
+        if (!strcmp(todo[k].what, OPEN)) {
+            [NXApp activateSelf:YES];           /* only the active application can give its turn away */
+            if ([[Application workspace] openFile:todo[k].file withApplication:todo[k].with]) opened = YES;
+            else all = NO;
+            continue;
+        }
+        /* Files from one folder are one operation.  It would do nothing at all, and not say why, if
+         * there was something with the name of one of them. */
+        d = dir_length(todo[k].file);
+        len = strlen(todo[k].file + d) + 1;
+        for (first = k; k + 1 < n && !strcmp(todo[k + 1].what, todo[first].what) && !strcmp(todo[k + 1].with, todo[first].with)
+             && dir_length(todo[k + 1].file) == d && !strncmp(todo[k + 1].file, todo[first].file, d); k++)
+            len += strlen(todo[k + 1].file + d) + 1;
+        names = (char *)malloc(len);
+        if (!names || d >= (int)sizeof dir) { all = NO; if (names) free(names); continue; }
+        strncpy(dir, todo[first].file, d);
+        dir[d > 1 ? d - 1 : 1] = '\0';
+        names[0] = '\0';
+        for (; first <= k; first++) {
+            if (sh_clashes(todo[first].file, todo[first].with)) {
+                if (!clashes++) { clash = todo[first].file + d; in = sh_basename(todo[first].with); }
+                continue;
+            }
+            if (names[0]) strcat(names, "\t");
+            strcat(names, todo[first].file + d);
+        }
+        if (names[0] && [[Application workspace] performFileOperation:todo[k].what source:dir destination:todo[k].with
+                                     files:names options:""] < 0) all = NO;
+        free(names);
     }
-    free(todo);
-    if (!all) NXBeep();
-    if (some) [NXApp deactivateSelf];
+    if (clashes) {
+        [NXApp activateSelf:YES];
+        if (clashes == 1) NXRunAlertPanel("Tabbycat", "\"%s\" already has something called \"%s\".  The file has been left where it was.",
+                                          "OK", NULL, NULL, in, clash);
+        else NXRunAlertPanel("Tabbycat", "\"%s\" already has something called \"%s\", and so on for %d files.  They have been left where they were.",
+                             "OK", NULL, NULL, in, clash, clashes);
+    } else if (!all) NXBeep();
+    for (k = 0; k < n; k++) { free(todo[k].with); free(todo[k].file); }
+    if (todo) free(todo);
+    if (opened) [NXApp deactivateSelf];
     return self;
 }
 
 - endTracking
 {
     over = NO;
-    dropTab = dropSlot = dropApp = hoverTab = -1;
+    dropTab = dropSlot = dropOn = hoverTab = -1;
     return [self display];
 }
 
 - (NXDragOperation)draggingEntered:(id <NXDraggingInfo>)sender
 {
-    char *all = dragged_paths(sender), *p, *next;
+    BOOL ours = [sender draggingSource] == self;
+    const char *p;
 
+    if (carried) free(carried);
+    carried = dragged_paths(sender);
     dragging = over = YES;
-    carriesApp = NO;
-    for (p = all; p && *p; p = next) {
-        next = cut(p);
+    carriesApp = rearranging = NO;
+    for (p = carried; p && *p; p += strlen(p) + 1) {
         if (sh_is_app(p)) carriesApp = YES;
+        if (ours && (carriesApp || [folders isKey:p])) rearranging = YES;
     }
-    if (all) free(all);
     hoverTab = -1;
     return [self track:sender];
 }
@@ -426,22 +495,20 @@ static Controller *controller;
 {
     int t = dropTab >= 0 ? dropTab : sh->current;
     int at = dropTab >= 0 ? -1 : dropSlot;
-    char *all, *p, *next;
+    const char *p;
     BOOL ok = NO;
 
-    if (dropApp < 0 && [sender draggingSource] == self && dragItem >= 0) {
+    if (dropOn < 0 && [sender draggingSource] == self && dragItem >= 0) {
         ok = sh_move(sh, dragTab, dragItem, t, at);
-    } else if ((all = dragged_paths(sender)) != NULL) {
-        for (p = all; p && *p; p = next) {
-            next = cut(p);
-            if (dropApp >= 0) {                 /* the shelf stays as it is */
-                if (open_later(sh->tabs[sh->current].items[dropApp].path, p)) ok = YES;
+    } else {
+        for (p = carried; p && *p; p += strlen(p) + 1) {
+            if (dropOn >= 0) {                  /* the shelf stays as it is */
+                if (do_later(verb, sh->tabs[sh->current].items[dropOn].path, p)) ok = YES;
             } else if (sh_put(sh, t, p, at)) {
                 ok = YES;
                 if (at >= 0) at = sh_find(sh, t, p) + 1;
             }
         }
-        free(all);
     }
     selected = -1;
     [self endTracking];
@@ -684,6 +751,7 @@ static Controller *controller;
     fonts[DR_LABEL_FONT] = [Font newFont:"Helvetica" size:12.0 matrix:NX_IDENTITYMATRIX];
     icons = [[HashTable alloc] initKeyDesc:"*" valueDesc:"!"];
     stale = [[HashTable alloc] initKeyDesc:"*" valueDesc:"!"];
+    folders = [[HashTable alloc] initKeyDesc:"*" valueDesc:"!"];
     sh = sh_new();
     if (!sh_open(sh, shelfFile))
         NXRunAlertPanel("Tabbycat", "%s could not be read.  It has been kept as Tabbycat.shelf.old, and the shelf starts empty.",

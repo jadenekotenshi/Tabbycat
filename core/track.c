@@ -1,5 +1,6 @@
 #include "track.h"
 #include <errno.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/types.h>
@@ -327,4 +328,25 @@ int sh_search_step(sh_search *q, shelf *s, int ms, int *found)
         t = now_ms() - start;
         if (t >= ms || t < 0) return 1;
     }
+}
+
+int sh_same_disk(const char *path, const char *folder)
+{
+    struct stat a, b;
+
+    return lstat(path, &a) != 0 || stat(folder, &b) != 0 || a.st_dev == b.st_dev;
+}
+
+int sh_clashes(const char *path, const char *folder)
+{
+    struct stat st;
+    const char *name = sh_basename(path);
+    char *p = (char *)malloc(strlen(folder) + strlen(name) + 2);
+    int r;
+
+    if (!p) return 0;
+    sprintf(p, "%s/%s", folder, name);
+    r = lstat(p, &st) == 0;
+    free(p);
+    return r;
 }

@@ -188,6 +188,13 @@ int main(void)
     i = sh_find(s, 1, at("a/gone"));
     OK(i >= 0 && s->tabs[1].items[i].searched && sh_search_new(s) == NULL);
 
+    OK(sh_same_disk(at("d"), at("a")) && sh_same_disk(at("none"), at("a")));
+    write_file("d/clash", "");
+    OK(sh_clashes("/x/clash", at("d")) && !sh_clashes("/x/clash", at("a")));
+#ifndef NeXT
+    OK(!sh_same_disk(at("d"), "/dev"));
+#endif
+
     /* many directories, in short steps */
     system("cd build/track; mkdir many; cd many; for i in 0 1 2 3 4 5 6 7 8 9; do mkdir $i $i/a $i/b $i/b/c; done");
     for (i = 0; i < 10; i++) { sprintf(name, "many/%d/f", i); write_file(name, "x"); sh_put(s, 0, at(name), -1); }

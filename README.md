@@ -9,9 +9,14 @@ folders and applications dragged from the Workspace Manager.
 - **Drag** something from the File Viewer onto the shelf, or onto a tab. The black line shows where it will go. The
   file itself is not moved or copied; the shelf only remembers where it is.
 - **Double-click** an item to open it.
-- **Drop files on an application** on the shelf to open them with it: the application lights up. Between two icons
-  there is still room to put something down. Applications are always put down, never opened with one another, and an
-  application that cannot read a file is started all the same and may say nothing.
+- **Drop files on an application** on the shelf to open them with it, or **on a folder** to move them there; what they
+  would go to lights up. As in the File Viewer, files from another disk are copied, Alternate always copies, Control
+  makes a link and Command always moves. (On a PC keyboard, Alternate is the right Alt key and Command the left one.)
+  - Between two icons there is still room to put something down on the shelf.
+  - Nothing is ever replaced: a file whose name is taken in the folder stays where it was, and Tabbycat says so.
+  - An application that cannot read a file is started all the same and may say nothing.
+  - Applications do not open one another, and applications and folders dragged from the shelf itself are only
+    rearranged.
 - **Drag an item** along the shelf to reorder it, or onto another tab to move it there. Wait over a tab for a moment
   and it comes to the front. Dragged to the Workspace Manager or another application, it is that file.
 - **Drag an item off** and drop it where nothing takes it, and it is gone from the shelf (the file is not touched).
@@ -52,12 +57,12 @@ Three things learned on the machines:
 - While something is dragged over the shelf, the Workspace Manager waits for our answer. Asking it anything then (an
   icon, say) leaves both waiting for each other. So nothing is asked before the drag is over: see `dragging`.
 - An application that opens a file comes to the front only if the one that asked was active and steps back. After a drag
-  from the File Viewer that is not us, so we become active first: see `openDropped`.
+  from the File Viewer that is not us, so we become active first: see `doLater`.
 - On 3.3, views in a new window do not draw until the *window* has been sent `display`.
 
 ## State
 
-Version 0.3. Tried on Intel, in emulators: NeXTSTEP 3.3 at 1024x768 in four greys, OPENSTEP 4.2 at 1280x1024 in
+Version 0.4. Tried on Intel, in emulators: NeXTSTEP 3.3 at 1024x768 in four greys, OPENSTEP 4.2 at 1280x1024 in
 colour. The fat build for 3.3 links for all four processors, but only Intel has been run. The fat build for 4.2 has
 been compiled, not linked: the test system had Intel frameworks only.
 

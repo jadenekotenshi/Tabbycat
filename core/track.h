@@ -36,6 +36,11 @@ sh_search *sh_search_new(shelf *s);
 int  sh_search_step(sh_search *q, shelf *s, int ms, int *found);
 void sh_search_free(sh_search *q);
 
+/* Whether a move from one to the other is only a new name.  1 also when that cannot be told. */
+int  sh_same_disk(const char *path, const char *folder);
+/* 1 if the folder has something called like the file already */
+int  sh_clashes(const char *path, const char *folder);
+
 extern const char *sh_search_top;       /* for the tests: do not look above this directory */
 
 #endif
