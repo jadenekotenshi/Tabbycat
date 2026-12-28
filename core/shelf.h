@@ -8,7 +8,7 @@
 #ifndef TABBYCAT_SHELF_H
 #define TABBYCAT_SHELF_H
 
-#define SH_TAB_H        22      /* the strip of tabs */
+#define SH_TAB_H        24      /* the strip of tabs, with the edge above it */
 #define SH_BODY_H       78      /* the icons under it */
 #define SH_HEIGHT       (SH_TAB_H + SH_BODY_H)
 #define SH_CELL_W       86      /* one icon and its name */
@@ -21,7 +21,7 @@
 #define SH_TAB_MAXW     180
 #define SH_TAB_MINW     50
 #define SH_ROW_H        64      /* application icons and miniwindows, below the shelf */
-#define SH_DOCK_W       64      /* the Dock, right of the shelf */
+#define SH_EDGE         2       /* the bevel all around, as on the tiles in the Dock */
 
 typedef struct {
     char *path;
@@ -83,6 +83,7 @@ int  sh_save(const shelf *s, const char *file); /* through a temporary file, the
 int  sh_open(shelf *s, const char *file);
 
 /* ---- layout ---- */
+int  sh_place(shelf *s, int screen);            /* sets the width for a screen this wide; the left end */
 int  sh_height(const shelf *s);
 int  sh_visible(const shelf *s);                /* icons that fit at once */
 int  sh_scrolls(const shelf *s);                /* the current tab has more than fit */

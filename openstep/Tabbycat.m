@@ -14,7 +14,7 @@
 #include "../core/track.h"
 #include "../ui/draw.h"
 
-#define VERSION "0.4"
+#define VERSION "0.5"
 #define HOVER   0.6             /* seconds over a tab, while dragging, before it comes to the front */
 #define WATCH   3.0             /* seconds between looks at whether the files are still there */
 #define SLICE   40              /* a search for a lost one works this many milliseconds, */
@@ -198,10 +198,9 @@ static NSString *shelfFile;
 - (void)resize
 {
     NSRect s = [[NSScreen mainScreen] frame];
+    int x = sh_place(sh, (int)s.size.width);
 
-    sh->width = (int)s.size.width - SH_DOCK_W;
-    sh_select_tab(sh, sh->current);             /* scrolls back if more fit now */
-    [panel setFrame:NSMakeRect(s.origin.x, s.origin.y + SH_ROW_H, sh->width, sh_height(sh)) display:YES];
+    [panel setFrame:NSMakeRect(s.origin.x + x, s.origin.y + SH_ROW_H, sh->width, sh_height(sh)) display:YES];
 }
 
 - (void)selectTab:(int)t

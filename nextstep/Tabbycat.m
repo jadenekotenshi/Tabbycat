@@ -15,7 +15,7 @@
 #include "../core/track.h"
 #include "../ui/draw.h"
 
-#define VERSION "0.4"
+#define VERSION "0.5"
 #define HOVER   0.6             /* seconds over a tab, while dragging, before it comes to the front */
 #define WATCH   3.0             /* seconds between looks at whether the files are still there */
 #define SLICE   40              /* a search for a lost one works this many milliseconds, */
@@ -252,8 +252,7 @@ static Controller *controller;
     const NXScreen *s = [NXApp mainScreen];
     NXRect r = s->screenBounds;
 
-    sh->width = (int)r.size.width - SH_DOCK_W;
-    sh_select_tab(sh, sh->current);             /* scrolls back if more fit now */
+    r.origin.x += sh_place(sh, (int)r.size.width);
     r.origin.y += SH_ROW_H;
     r.size.width = sh->width;
     r.size.height = sh_height(sh);

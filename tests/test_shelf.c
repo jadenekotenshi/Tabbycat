@@ -90,6 +90,10 @@ int main(void)
     OK(!sh_save(u, "build/no-such-dir/x"));
     remove(file);
 
+    u->width = 0;
+    OK(sh_place(u, 1024) == 128 && u->width == 768 && sh_place(u, 1280) == 160 && u->width == 960);
+    OK(sh_place(u, 1120) == 140 && 140 + u->width + 140 == 1120);
+
     /* layout: what is drawn somewhere is what a click there hits */
     sh_free(u);
     u = sh_new();

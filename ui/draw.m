@@ -58,7 +58,7 @@ static void tab(const shelf *s, const dr_front *fr, int t, int target)
 {
     sh_rect r = sh_tab_rect(s, t);
     int front = t == s->current;
-    float x = r.x, y = r.y, top = r.y + r.h - 2, right = r.x + r.w;
+    float x = r.x, y = r.y, top = r.y + r.h - 4, right = r.x + r.w;
 
     PSsetgray(target ? WHITE : front ? LIGHT : DARK);
     PSmoveto(x, y);
@@ -89,6 +89,19 @@ static void arrow(const shelf *s, int right)
     PSfill();
 }
 
+/* The bevel of the tiles in the Dock, pixel for pixel: two white lines at the left and top, a dark
+ * and a black one at the right and bottom. */
+static void edge(int w, int h)
+{
+    box(WHITE, 0, h - SH_EDGE, w, SH_EDGE);
+    box(DARK, SH_EDGE, 1, w - SH_EDGE - 1, 1);
+    box(DARK, w - 2, 1, 1, h - SH_EDGE - 1);
+    box(BLACK, 1, 0, w - 1, 1);
+    box(BLACK, w - 1, 0, 1, h - 1);
+    box(WHITE, 0, 0, 1, h);
+    box(WHITE, 1, 1, 1, h - 1);
+}
+
 void dr_shelf(const shelf *s, const dr_front *fr, int selected, int drop_tab, int drop_slot)
 {
     const sh_tab *cur = &s->tabs[s->current];
@@ -99,18 +112,17 @@ void dr_shelf(const shelf *s, const dr_front *fr, int selected, int drop_tab, in
     PSsetlinewidth(1.0);
     /* the strip behind the tabs */
     box(DARK, 0, p.y, s->width, SH_TAB_H);
-    box(BLACK, 0, p.y + SH_TAB_H - 1, s->width, 1);
     box(WHITE, p.x + 7, p.y + 9, 10, 2);
     box(WHITE, p.x + 11, p.y + 5, 2, 10);
 
     if (!s->collapsed) {
         box(LIGHT, 0, 0, s->width, SH_BODY_H);
-        box(BLACK, 0, 0, s->width, 1);
         box(WHITE, 0, SH_BODY_H - 1, s->width, 1);
     }
     for (i = s->ntabs - 1; i >= 0; i--)
         if (i != s->current) tab(s, fr, i, i == drop_tab);
     tab(s, fr, s->current, s->current == drop_tab);
+    edge(s->width, sh_height(s));
     if (s->collapsed) return;
     r = sh_tab_rect(s, s->current);             /* the front tab and the shelf are one piece */
     box(LIGHT, r.x + 1, SH_BODY_H - 1, r.w + SH_SLOPE - 1, 1);

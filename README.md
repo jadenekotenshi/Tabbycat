@@ -1,8 +1,8 @@
 # Tabbycat
 
-A tabbed shelf for NeXTSTEP 3.3 and OPENSTEP 4.2, after the one in the OPENSTEP 4.0 prerelease. It lies along the
-bottom of the screen, above the row where application icons and miniwindows go and left of the Dock, and holds files,
-folders and applications dragged from the Workspace Manager.
+A tabbed shelf for NeXTSTEP 3.3 and OPENSTEP 4.2, after the one in the OPENSTEP 4.0 prerelease. It lies in the middle of
+the bottom of the screen, three quarters as wide, above the row where application icons and miniwindows go, and holds
+files, folders and applications dragged from the Workspace Manager.
 
 ## Using it
 
@@ -62,7 +62,7 @@ Three things learned on the machines:
 
 ## State
 
-Version 0.4. Tried on Intel, in emulators: NeXTSTEP 3.3 at 1024x768 in four greys, OPENSTEP 4.2 at 1280x1024 in
+Version 0.5. Tried on Intel, in emulators: NeXTSTEP 3.3 at 1024x768 in four greys, OPENSTEP 4.2 at 1280x1024 in
 colour. The fat build for 3.3 links for all four processors, but only Intel has been run. The fat build for 4.2 has
 been compiled, not linked: the test system had Intel frameworks only.
 

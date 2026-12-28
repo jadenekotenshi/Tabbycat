@@ -389,6 +389,14 @@ int sh_open(shelf *s, const char *file)
 
 /* ---- layout ---- */
 
+/* three quarters of the screen, in the middle */
+int sh_place(shelf *s, int screen)
+{
+    s->width = screen * 3 / 4;
+    clamp_first(s, s->current);
+    return (screen - s->width) / 2;
+}
+
 int sh_height(const shelf *s) { return s->collapsed ? SH_TAB_H : SH_HEIGHT; }
 
 static int base_y(const shelf *s) { return s->collapsed ? 0 : SH_BODY_H; }
@@ -419,7 +427,7 @@ static sh_rect make_rect(int x, int y, int w, int h)
 
 sh_rect sh_tab_rect(const shelf *s, int t)
 {
-    int w = (s->width - SH_PLUS_W - SH_SLOPE) / (s->ntabs ? s->ntabs : 1);
+    int w = (s->width - SH_PLUS_W - SH_SLOPE - SH_EDGE) / (s->ntabs ? s->ntabs : 1);
 
     if (w > SH_TAB_MAXW) w = SH_TAB_MAXW;
     if (w < SH_TAB_MINW) w = SH_TAB_MINW;
