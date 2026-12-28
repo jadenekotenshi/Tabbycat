@@ -13,7 +13,7 @@
 #include "../core/shelf.h"
 #include "../ui/draw.h"
 
-#define VERSION "0.1"
+#define VERSION "0.2"
 #define HOVER   0.6             /* seconds over a tab, while dragging, before it comes to the front */
 
 extern int access(const char *path, int mode);
@@ -28,6 +28,7 @@ static NSMutableSet *stale;             /* paths whose icon was asked for while 
  * question to it (what is the icon of ...?) would leave each waiting for the other until one gives
  * up, half a minute later.  So nothing is asked before the drag is over; see -settle:. */
 static BOOL dragging = NO;
+static NSMutableArray *opens;           /* application, file, application, file: for after the drag */
 
 static NSImage *icon_for(NSString *path)
 {
@@ -86,6 +87,9 @@ static dr_front front = { use_font, text_width, file_exists, draw_icon };
 {
     int selected;               /* item of the current tab, or -1 */
     int dropTab, dropSlot;      /* where a drag would land, or -1 */
+    int dropApp;                /* or the application that would open it, or -1 */
+    BOOL over;                  /* a drag is over the shelf now */
+    BOOL carriesApp;            /* and there is an application in it */
     int dragTab, dragItem;      /* the item being dragged from here, or -1 */
     int hoverTab;
     NSTimeInterval hoverSince;
@@ -93,6 +97,7 @@ static dr_front front = { use_font, text_width, file_exists, draw_icon };
 - (int)selected;
 - (void)changed;                /* save, and show it */
 - (void)settleSoon:(NSTimeInterval)delay;
+- (void)openDropped;
 - (void)resize;
 - (void)selectTab:(int)t;
 - (void)openItem:(int)i;
@@ -120,7 +125,7 @@ static NSString *shelfFile;
 - (id)initWithFrame:(NSRect)f
 {
     self = [super initWithFrame:f];
-    selected = dropTab = dropSlot = dragTab = dragItem = hoverTab = -1;
+    selected = dropTab = dropSlot = dropApp = dragTab = dragItem = hoverTab = -1;
     [self registerForDraggedTypes:[NSArray arrayWithObject:NSFilenamesPboardType]];
     return self;
 }
@@ -129,7 +134,7 @@ static NSString *shelfFile;
 - (BOOL)acceptsFirstMouse:(NSEvent *)e { return YES; }
 - (int)selected { return selected; }
 
-- (void)drawRect:(NSRect)r { dr_shelf(sh, &front, selected, dropTab, dropSlot); }
+- (void)drawRect:(NSRect)r { dr_shelf(sh, &front, dropApp >= 0 ? dropApp : selected, dropTab, dropSlot); }
 
 - (void)changed
 {
@@ -165,7 +170,7 @@ static NSString *shelfFile;
 
     if (i < 0 || i >= sh->tabs[sh->current].nitems) return;
     p = [NSString stringWithCString:sh->tabs[sh->current].items[i].path];
-    if ([[p pathExtension] isEqualToString:@"app"]) ok = [[NSWorkspace sharedWorkspace] launchApplication:p];
+    if (sh_is_app([p cString])) ok = [[NSWorkspace sharedWorkspace] launchApplication:p];
     else ok = [[NSWorkspace sharedWorkspace] openFile:p];
     if (!ok) NSBeep();
     else [NSApp deactivate];                    /* the other application's turn */
@@ -216,7 +221,7 @@ static NSString *shelfFile;
     NSPoint p = [self convertPoint:[sender draggingLocation] fromView:nil];
     unsigned int mask = [sender draggingSourceOperationMask];
     NSTimeInterval now = [NSDate timeIntervalSinceReferenceDate];
-    int i, tab = -1, slot = -1;
+    int i, tab = -1, slot = -1, app = -1;
 
     if (![[sender draggingPasteboard] availableTypeFromArray:[NSArray arrayWithObject:NSFilenamesPboardType]])
         return NSDragOperationNone;
@@ -227,9 +232,15 @@ static NSString *shelfFile;
     } else {
         hoverTab = -1;
         if (sh->collapsed) tab = sh->current;
-        else slot = sh_drop_slot(sh, (int)p.x);
+        else {
+            /* applications are never opened with each other, so that they can be rearranged */
+            if (!carriesApp) app = sh_drop_app(sh, (int)p.x, (int)p.y);
+            if (app >= 0 && !file_exists(sh->tabs[sh->current].items[app].path)) app = -1;
+            if (app < 0) slot = sh_drop_slot(sh, (int)p.x);
+        }
     }
-    if (tab != dropTab || slot != dropSlot) {
+    if (tab != dropTab || slot != dropSlot || app != dropApp) {
+        dropApp = app;
         dropTab = tab;
         dropSlot = slot;
         [self display];
@@ -243,8 +254,28 @@ static NSString *shelfFile;
 /* after the drag: the Workspace Manager may be asked again */
 - (void)settle:(id)sender
 {
+    if (over) return;                           /* the next drag is here already: it settles too */
     dragging = NO;
     [self changed];
+    [self openDropped];
+}
+
+- (void)openDropped
+{
+    NSArray *todo = [opens autorelease];
+    BOOL some = NO, all = YES;
+    unsigned k;
+
+    opens = [[NSMutableArray alloc] init];
+    if (![todo count]) return;
+    [NSApp activateIgnoringOtherApps:YES];      /* only the active application can give its turn away */
+    for (k = 0; k + 1 < [todo count]; k += 2) {
+        if ([[NSWorkspace sharedWorkspace] openFile:[todo objectAtIndex:k + 1]
+                                           withApplication:[todo objectAtIndex:k]]) some = YES;
+        else all = NO;
+    }
+    if (!all) NSBeep();
+    if (some) [NSApp deactivate];
 }
 
 - (void)settleSoon:(NSTimeInterval)delay
@@ -255,13 +286,20 @@ static NSString *shelfFile;
 
 - (void)endTracking
 {
-    dropTab = dropSlot = hoverTab = -1;
+    over = NO;
+    dropTab = dropSlot = dropApp = hoverTab = -1;
     [self setNeedsDisplay:YES];
 }
 
 - (unsigned int)draggingEntered:(id <NSDraggingInfo>)sender
 {
-    dragging = YES;
+    NSArray *paths = [[sender draggingPasteboard] propertyListForType:NSFilenamesPboardType];
+    unsigned k;
+
+    dragging = over = YES;
+    carriesApp = NO;
+    for (k = 0; k < [paths count]; k++)
+        if (sh_is_app([[paths objectAtIndex:k] cString])) carriesApp = YES;
     hoverTab = -1;
     return [self track:sender];
 }
@@ -284,7 +322,15 @@ static NSString *shelfFile;
     BOOL ok = NO;
     unsigned k;
 
-    if ([sender draggingSource] == self && dragItem >= 0) {
+    if (dropApp >= 0) {                         /* the shelf stays as it is */
+        NSString *app = [NSString stringWithCString:sh->tabs[sh->current].items[dropApp].path];
+
+        for (k = 0; k < [paths count]; k++) {
+            [opens addObject:app];
+            [opens addObject:[paths objectAtIndex:k]];
+            ok = YES;
+        }
+    } else if ([sender draggingSource] == self && dragItem >= 0) {
         ok = sh_move(sh, dragTab, dragItem, t, at);
     } else {
         for (k = 0; k < [paths count]; k++) {
@@ -298,7 +344,7 @@ static NSString *shelfFile;
     }
     selected = -1;
     [self endTracking];
-    [self settleSoon:0.1];
+    if (dragItem < 0) [self settleSoon:0.1];    /* our own drag settles when it returns */
     return ok;
 }
 
@@ -510,6 +556,7 @@ static NSString *shelfFile;
     fonts[DR_LABEL_FONT] = [[NSFont fontWithName:@"Helvetica" size:12.0] retain];
     icons = [[NSMutableDictionary alloc] init];
     stale = [[NSMutableSet alloc] init];
+    opens = [[NSMutableArray alloc] init];
     sh = sh_new();
     if (!sh_open(sh, [shelfFile cString]))
         NSRunAlertPanel(@"Tabbycat", @"%@ could not be read.  It has been kept as Tabbycat.shelf.old, and the shelf starts empty.",

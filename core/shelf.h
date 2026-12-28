@@ -66,6 +66,7 @@ int  sh_move(shelf *s, int t, int i, int to_tab, int at);
 
 const char *sh_basename(const char *path);      /* "/" for the root */
 void sh_label(const char *path, char *buf, int size);   /* the name shown: no ".app" */
+int  sh_is_app(const char *path);               /* by its name only */
 
 int  sh_load(shelf *s, const char *file);       /* replaces the contents only on success */
 int  sh_save(const shelf *s, const char *file); /* through a temporary file, then rename() */
@@ -85,6 +86,7 @@ sh_rect sh_arrow_rect(const shelf *s, int right);
 int  sh_item_rect(const shelf *s, int i, sh_rect *r);   /* 0 if scrolled out of view */
 int  sh_hit(const shelf *s, int x, int y, int *index);
 int  sh_drop_slot(const shelf *s, int x);       /* where a drop at x goes: 0 .. nitems */
+int  sh_drop_app(const shelf *s, int x, int y);  /* the application whose icon is there, or -1 */
 
 /* Shortens text to fit in `max` units with "..." at the end; width() measures n bytes. */
 typedef float (*sh_width_fn)(void *ctx, const char *text, int n);

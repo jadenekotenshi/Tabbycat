@@ -14,7 +14,7 @@
 #include "../core/shelf.h"
 #include "../ui/draw.h"
 
-#define VERSION "0.1"
+#define VERSION "0.2"
 #define HOVER   0.6             /* seconds over a tab, while dragging, before it comes to the front */
 
 static shelf *sh;
@@ -27,6 +27,8 @@ static char shelfFile[1024];
  * question to it (what is the icon of ...?) would leave each waiting for the other until one gives
  * up, half a minute later.  So nothing is asked before the drag is over; see -settle:. */
 static BOOL dragging = NO;
+static char **opens;            /* application, file, application, file: for after the drag */
+static int nopens;
 
 static NXImage *icon_for(const char *path)
 {
@@ -37,6 +39,43 @@ static NXImage *icon_for(const char *path)
         if (im) [icons insertKey:NXUniqueString(path) value:(void *)im];
     }
     return im;
+}
+
+/* Keeps a file for openDropped. */
+static BOOL open_later(const char *app, const char *file)
+{
+    char **p = (char **)(opens ? realloc(opens, (nopens + 2) * sizeof(char *)) : malloc(2 * sizeof(char *)));
+
+    if (!p) return NO;
+    opens = p;
+    opens[nopens++] = NXCopyStringBuffer(app);
+    opens[nopens++] = NXCopyStringBuffer(file);
+    return YES;
+}
+
+/* The paths being dragged, with tabs between them; free() it.  NULL if there are none. */
+static char *dragged_paths(id <NXDraggingInfo> sender)
+{
+    Pasteboard *pb = [sender draggingPasteboard];
+    char *data = NULL, *copy;
+    int len = 0;
+
+    if (![pb readType:NXFilenamePboardType data:&data length:&len] || !data) return NULL;
+    copy = (char *)malloc(len + 1);
+    if (copy) {
+        memcpy(copy, data, len);
+        copy[len] = '\0';
+    }
+    [pb deallocatePasteboardData:data length:len];
+    return copy;
+}
+
+/* Cuts the first path off; returns the rest, or NULL after the last one. */
+static char *cut(char *p)
+{
+    p = strchr(p, '\t');
+    if (p) *p++ = '\0';
+    return p;
 }
 
 static double seconds(void)
@@ -96,6 +135,9 @@ static dr_front front = { use_font, text_width, file_exists, draw_icon };
 {
     int selected;               /* item of the current tab, or -1 */
     int dropTab, dropSlot;      /* where a drag would land, or -1 */
+    int dropApp;                /* or the application that would open it, or -1 */
+    BOOL over;                  /* a drag is over the shelf now */
+    BOOL carriesApp;            /* and there is an application in it */
     int dragTab, dragItem;      /* the item being dragged from here, or -1 */
     int hoverTab;
     double hoverSince;
@@ -103,6 +145,7 @@ static dr_front front = { use_font, text_width, file_exists, draw_icon };
 - (int)selected;
 - changed;                      /* save, and show it */
 - settle:sender;
+- openDropped;
 - resize;
 - selectTab:(int)t;
 - openItem:(int)i;
@@ -129,7 +172,7 @@ static Controller *controller;
     const char *types[1];
 
     [super initFrame:f];
-    selected = dropTab = dropSlot = dragTab = dragItem = hoverTab = -1;
+    selected = dropTab = dropSlot = dropApp = dragTab = dragItem = hoverTab = -1;
     types[0] = NXFilenamePboardType;
     [self registerForDraggedTypes:types count:1];
     [self setOpaque:YES];
@@ -141,7 +184,7 @@ static Controller *controller;
 
 - drawSelf:(const NXRect *)rects :(int)n
 {
-    dr_shelf(sh, &front, selected, dropTab, dropSlot);
+    dr_shelf(sh, &front, dropApp >= 0 ? dropApp : selected, dropTab, dropSlot);
     return self;
 }
 
@@ -182,13 +225,11 @@ static Controller *controller;
 - openItem:(int)i
 {
     const char *p;
-    int n;
     BOOL ok;
 
     if (i < 0 || i >= sh->tabs[sh->current].nitems) return self;
     p = sh->tabs[sh->current].items[i].path;
-    n = strlen(p);
-    if (n > 4 && !strcmp(p + n - 4, ".app")) ok = [[Application workspace] launchApplication:p];
+    if (sh_is_app(p)) ok = [[Application workspace] launchApplication:p];
     else ok = [[Application workspace] openFile:p];
     if (!ok) NXBeep();
     else [NXApp deactivateSelf];                /* the other application's turn */
@@ -247,7 +288,7 @@ static Controller *controller;
     int mask = [sender draggingSourceOperationMask];
     const char *types[1];
     double now = seconds();
-    int i, tab = -1, slot = -1;
+    int i, tab = -1, slot = -1, app = -1;
 
     types[0] = NXFilenamePboardType;
     if (![[sender draggingPasteboard] findAvailableTypeFrom:types num:1]) return NX_DragOperationNone;
@@ -259,9 +300,15 @@ static Controller *controller;
     } else {
         hoverTab = -1;
         if (sh->collapsed) tab = sh->current;
-        else slot = sh_drop_slot(sh, (int)p.x);
+        else {
+            /* applications are never opened with each other, so that they can be rearranged */
+            if (!carriesApp) app = sh_drop_app(sh, (int)p.x, (int)p.y);
+            if (app >= 0 && !file_exists(sh->tabs[sh->current].items[app].path)) app = -1;
+            if (app < 0) slot = sh_drop_slot(sh, (int)p.x);
+        }
     }
-    if (tab != dropTab || slot != dropSlot) {
+    if (tab != dropTab || slot != dropSlot || app != dropApp) {
+        dropApp = app;
         dropTab = tab;
         dropSlot = slot;
         [self display];
@@ -276,19 +323,52 @@ static Controller *controller;
 /* after the drag: the Workspace Manager may be asked again */
 - settle:sender
 {
+    if (over) return self;                      /* the next drag is here already: it settles too */
     dragging = NO;
-    return [self changed];
+    [self changed];
+    return [self openDropped];
+}
+
+- openDropped
+{
+    char **todo = opens;
+    int n = nopens, k;
+    BOOL some = NO, all = YES;
+
+    opens = NULL;
+    nopens = 0;
+    if (!n) return self;
+    [NXApp activateSelf:YES];                   /* only the active application can give its turn away */
+    for (k = 0; k < n; k += 2) {
+        if ([[Application workspace] openFile:todo[k + 1] withApplication:todo[k]]) some = YES;
+        else all = NO;
+        free(todo[k]);
+        free(todo[k + 1]);
+    }
+    free(todo);
+    if (!all) NXBeep();
+    if (some) [NXApp deactivateSelf];
+    return self;
 }
 
 - endTracking
 {
-    dropTab = dropSlot = hoverTab = -1;
+    over = NO;
+    dropTab = dropSlot = dropApp = hoverTab = -1;
     return [self display];
 }
 
 - (NXDragOperation)draggingEntered:(id <NXDraggingInfo>)sender
 {
-    dragging = YES;
+    char *all = dragged_paths(sender), *p, *next;
+
+    dragging = over = YES;
+    carriesApp = NO;
+    for (p = all; p && *p; p = next) {
+        next = cut(p);
+        if (sh_is_app(p)) carriesApp = YES;
+    }
+    if (all) free(all);
     hoverTab = -1;
     return [self track:sender];
 }
@@ -306,34 +386,29 @@ static Controller *controller;
 
 - (BOOL)performDragOperation:(id <NXDraggingInfo>)sender
 {
-    Pasteboard *pb = [sender draggingPasteboard];
     int t = dropTab >= 0 ? dropTab : sh->current;
     int at = dropTab >= 0 ? -1 : dropSlot;
-    char *data = NULL, *copy, *p, *next;
-    int len = 0;
+    char *all, *p, *next;
     BOOL ok = NO;
 
-    if ([sender draggingSource] == self && dragItem >= 0) {
+    if (dropApp < 0 && [sender draggingSource] == self && dragItem >= 0) {
         ok = sh_move(sh, dragTab, dragItem, t, at);
-    } else if ([pb readType:NXFilenamePboardType data:&data length:&len] && data) {
-        copy = (char *)malloc(len + 1);         /* paths with tabs between them */
-        memcpy(copy, data, len);
-        copy[len] = '\0';
-        [pb deallocatePasteboardData:data length:len];
-        for (p = copy; p && *p; p = next) {
-            next = strchr(p, '\t');
-            if (next) *next++ = '\0';
-            if (sh_put(sh, t, p, at)) {
+    } else if ((all = dragged_paths(sender)) != NULL) {
+        for (p = all; p && *p; p = next) {
+            next = cut(p);
+            if (dropApp >= 0) {                 /* the shelf stays as it is */
+                if (open_later(sh->tabs[sh->current].items[dropApp].path, p)) ok = YES;
+            } else if (sh_put(sh, t, p, at)) {
                 ok = YES;
                 if (at >= 0) at = sh_find(sh, t, p) + 1;
             }
         }
-        free(copy);
+        free(all);
     }
     selected = -1;
     [self endTracking];
-    [self perform:@selector(settle:) with:self afterDelay:100 cancelPrevious:YES];
-    return ok;
+    if (dragItem < 0) [self perform:@selector(settle:) with:self afterDelay:100 cancelPrevious:YES];
+    return ok;                                  /* our own drag settles when it returns */
 }
 
 - concludeDragOperation:(id <NXDraggingInfo>)sender { return self; }

@@ -9,6 +9,9 @@ folders and applications dragged from the Workspace Manager.
 - **Drag** something from the File Viewer onto the shelf, or onto a tab. The black line shows where it will go. The
   file itself is not moved or copied; the shelf only remembers where it is.
 - **Double-click** an item to open it.
+- **Drop files on an application** on the shelf to open them with it: the application lights up. Between two icons
+  there is still room to put something down. Applications are always put down, never opened with one another, and an
+  application that cannot read a file is started all the same and may say nothing.
 - **Drag an item** along the shelf to reorder it, or onto another tab to move it there. Wait over a tab for a moment
   and it comes to the front. Dragged to the Workspace Manager or another application, it is that file.
 - **Drag an item off** and drop it where nothing takes it, and it is gone from the shelf (the file is not touched).
@@ -38,20 +41,21 @@ machine.
 - `nextstep/Tabbycat.m`, `openstep/Tabbycat.m`: the window, mouse, dragging, menus. The same program twice, as the
   two Application Kits share no class names. A change to one usually belongs in the other.
 
-Two things learned on the machines:
+Three things learned on the machines:
 
 - While something is dragged over the shelf, the Workspace Manager waits for our answer. Asking it anything then (an
   icon, say) leaves both waiting for each other. So nothing is asked before the drag is over: see `dragging`.
+- An application that opens a file comes to the front only if the one that asked was active and steps back. After a drag
+  from the File Viewer that is not us, so we become active first: see `openDropped`.
 - On 3.3, views in a new window do not draw until the *window* has been sent `display`.
 
 ## State
 
-Version 0.1. Tried on Intel, in emulators: NeXTSTEP 3.3 at 1024x768 in four greys, OPENSTEP 4.2 at 1280x1024 in
+Version 0.2. Tried on Intel, in emulators: NeXTSTEP 3.3 at 1024x768 in four greys, OPENSTEP 4.2 at 1280x1024 in
 colour. The fat build for 3.3 links for all four processors, but only Intel has been run. The fat build for 4.2 has
 been compiled, not linked: the test system had Intel frameworks only.
 
-Not there yet: opening a file by dropping it on an application on the shelf, hiding at the edge of the screen until
-the pointer gets there, a second screen, and following a file that is moved.
+Not there yet: hiding at the edge of the screen until the pointer gets there, a second screen, and following a file that is moved.
 
 ## Licence
 

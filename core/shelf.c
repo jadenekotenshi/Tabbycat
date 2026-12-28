@@ -225,6 +225,15 @@ void sh_label(const char *path, char *buf, int size)
     if (n > 4 && !strcmp(buf + n - 4, ".app")) buf[n - 4] = '\0';
 }
 
+int sh_is_app(const char *path)
+{
+    const char *b = sh_basename(path);
+    int n = (int)strlen(b);
+
+    while (n > 1 && b[n - 1] == '/') n--;
+    return n > 4 && !strncmp(b + n - 4, ".app", 4);
+}
+
 /* ---- the file ----
  * One "key value" per line.  A backslash is written \\ and a newline \n: both can be in a file name. */
 
@@ -429,6 +438,18 @@ int sh_drop_slot(const shelf *s, int x)
     if (k > sh_visible(s)) k = sh_visible(s);
     k += t->first;
     return k > t->nitems ? t->nitems : k;
+}
+
+/* Only the icon's own width counts: between two applications there is still room to put something. */
+int sh_drop_app(const shelf *s, int x, int y)
+{
+    sh_rect r;
+    int i;
+
+    if (sh_hit(s, x, y, &i) != SH_ITEM || !sh_is_app(s->tabs[s->current].items[i].path)) return -1;
+    sh_item_rect(s, i, &r);
+    x -= r.x + (r.w - SH_ICON) / 2;
+    return x >= 0 && x < SH_ICON ? i : -1;
 }
 
 void sh_fit(const char *text, float max, sh_width_fn width, void *ctx, char *buf, int size)
