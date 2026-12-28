@@ -15,11 +15,14 @@
 #include "../core/track.h"
 #include "../ui/draw.h"
 
-#define VERSION "0.5"
+#define VERSION "0.6"
 #define HOVER   0.6             /* seconds over a tab, while dragging, before it comes to the front */
 #define WATCH   3.0             /* seconds between looks at whether the files are still there */
 #define SLICE   40              /* a search for a lost one works this many milliseconds, */
 #define PAUSE   0.1             /* then lets others have the machine this many seconds */
+#define PEEK    0.1             /* seconds between looks at the pointer, when hiding */
+#define LINGER  0.7             /* seconds the shelf stays after the pointer has left */
+#define STEPS   6               /* of the slide in and out */
 
 static shelf *sh;
 static id fonts[2];
@@ -32,6 +35,8 @@ static char shelfFile[1024];
  * up, half a minute later.  So nothing is asked before the drag is over; see -settle:. */
 static BOOL dragging = NO;
 static BOOL clicking = NO;      /* in -mouseDown:, which remembers an item by its place */
+static BOOL away = NO;          /* hidden at the edge now */
+static double leave;            /* when to hide, if the pointer does not come back */
 static HashTable *folders;      /* paths that are folders to the user: not .app, .rtfd and the like */
 typedef struct { const char *what; char *with, *file; } job;
 static job *later;              /* for after the drag */
@@ -163,6 +168,8 @@ static dr_front front = { use_font, text_width, file_exists, draw_icon };
 - settle:sender;
 - doLater;
 - watch:sender;
+- peek:sender;
+- comeFor:(double)delay;
 - resize;
 - selectTab:(int)t;
 - openItem:(int)i;
@@ -170,7 +177,7 @@ static dr_front front = { use_font, text_width, file_exists, draw_icon };
 
 @interface Controller : Object
 {
-    id namePanel, nameField, frontItem;
+    id namePanel, nameField, frontItem, hideItem;
 }
 - newTab:sender;
 - removeTab:sender;
@@ -258,6 +265,60 @@ static Controller *controller;
     r.size.height = sh_height(sh);
     [panel placeWindowAndDisplay:&r];
     return self;
+}
+
+/* ---- hiding at the edge ---- */
+
+- slide:(BOOL)coming
+{
+    const NXScreen *s = [NXApp mainScreen];
+    float bottom = s->screenBounds.origin.y;
+    NXRect f;
+    int k, way;
+
+    [panel getFrame:&f];
+    way = SH_ROW_H + (int)f.size.height;
+    if (coming) {
+        [self display];
+        [panel moveTo:f.origin.x :bottom - f.size.height];
+        [panel orderFrontRegardless];
+    }
+    for (k = 1; k <= STEPS; k++) {
+        [panel moveTo:f.origin.x :bottom + SH_ROW_H - way * (coming ? STEPS - k : k) / STEPS];
+        NXPing();
+        usleep(12000);
+    }
+    if (!coming) [panel orderOut:self];
+    away = !coming;
+    return self;
+}
+
+/* shows the shelf at least this long */
+- comeFor:(double)delay
+{
+    leave = seconds() + delay;
+    if (away && ![NXApp isHidden]) [self slide:YES];
+    return self;
+}
+
+/* The kit reports the pointer only over our own windows, and there is none when the shelf is away. */
+- peek:sender
+{
+    const NXScreen *s = [NXApp mainScreen];
+    NXRect f;
+    float x, y;
+    double now = seconds();
+
+    if (!sh->hiding) return [self comeFor:0.0];
+    if (![NXApp isHidden]) {
+        PScurrentmouse(0, &x, &y);              /* 0: in the coordinates of the screen */
+        [panel getFrame:&f];
+        if (dragItem >= 0 || clicking || sh_wanted(sh, (int)(x - f.origin.x), (int)(y - s->screenBounds.origin.y), away)) {
+            if (away) [self slide:YES];
+            if (leave < now + LINGER) leave = now + LINGER;
+        } else if (!away && now > leave) [self slide:NO];
+    }
+    return [self perform:@selector(peek:) with:self afterDelay:(int)(PEEK * 1000) cancelPrevious:YES];
 }
 
 - selectTab:(int)t
@@ -533,6 +594,7 @@ static Controller *controller;
     case SH_TAB:                /* the front tab folds the shelf up and down */
         if (sh->collapsed || i == sh->current) {
             sh->collapsed = !sh->collapsed;
+            [self comeFor:2.0];         /* folded, it is no longer under the pointer */
             [self resize];
         }
         [self selectTab:i];
@@ -692,6 +754,18 @@ static Controller *controller;
     return self;
 }
 
+- nameHiding { [hideItem setTitle:sh->hiding ? "Don't Hide at Edge" : "Hide at Edge"]; return self; }
+
+- toggleHiding:sender
+{
+    sh->hiding = !sh->hiding;
+    [self nameHiding];
+    [view changed];
+    [view comeFor:1.5];
+    [view peek:self];
+    return self;
+}
+
 - info:sender
 {
     NXRunAlertPanel("Tabbycat", "Version %s\nA tabbed shelf for files, folders and applications, after the one in the OPENSTEP 4.0 prerelease.",
@@ -732,6 +806,7 @@ static Controller *controller;
     [bar setSubmenu:m forItem:[bar addItem:"Item" action:(SEL)0 keyEquivalent:0]];
 
     frontItem = [self menu:bar item:"Don't Keep in Front" action:@selector(toggleFront:) key:0];
+    hideItem = [self menu:bar item:"Don't Hide at Edge" action:@selector(toggleHiding:) key:0];
     [[bar addItem:"Hide" action:@selector(hide:) keyEquivalent:'h'] setTarget:NXApp];
     [[bar addItem:"Quit" action:@selector(terminate:) keyEquivalent:'q'] setTarget:NXApp];
     [bar sizeToFit];
@@ -766,7 +841,10 @@ static Controller *controller;
     [view resize];
     [panel display];            /* a new window does not let its views draw before this */
     [panel orderFront:self];
+    [self nameHiding];
     [view watch:self];
+    [view comeFor:2.0];         /* so that one sees where it goes */
+    [view peek:self];
     return self;
 }
 
@@ -774,7 +852,12 @@ static Controller *controller;
 - appDidInit:sender { return [self start]; }
 
 /* files may have come and gone while another application was in front */
-- appDidBecomeActive:sender { [view display]; return self; }
+- appDidBecomeActive:sender
+{
+    [view display];
+    [view comeFor:2.0];         /* the menu is about what is on it */
+    return self;
+}
 @end
 
 int main(int argc, char *argv[])

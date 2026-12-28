@@ -5,20 +5,25 @@
 #import <Foundation/Foundation.h>
 #import <AppKit/AppKit.h>
 #import <AppKit/psops.h>
+#import <AppKit/psopsNeXT.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
+#include <libc.h>
 #include <sys/types.h>
 #include <sys/stat.h>
 #include "../core/shelf.h"
 #include "../core/track.h"
 #include "../ui/draw.h"
 
-#define VERSION "0.5"
+#define VERSION "0.6"
 #define HOVER   0.6             /* seconds over a tab, while dragging, before it comes to the front */
 #define WATCH   3.0             /* seconds between looks at whether the files are still there */
 #define SLICE   40              /* a search for a lost one works this many milliseconds, */
 #define PAUSE   0.1             /* then lets others have the machine this many seconds */
+#define PEEK    0.1             /* seconds between looks at the pointer, when hiding */
+#define LINGER  0.7             /* seconds the shelf stays after the pointer has left */
+#define STEPS   6               /* of the slide in and out */
 
 extern int access(const char *path, int mode);
 extern int mkdir(const char *path, int mode);
@@ -33,6 +38,8 @@ static NSMutableSet *stale;             /* paths whose icon was asked for while 
  * up, half a minute later.  So nothing is asked before the drag is over; see -settle:. */
 static BOOL dragging = NO;
 static BOOL clicking = NO;              /* in -mouseDown:, which remembers an item by its place */
+static BOOL away = NO;                  /* hidden at the edge now */
+static NSTimeInterval leave;            /* when to hide, if the pointer does not come back */
 static NSMutableSet *folders;           /* paths that are folders to the user: not .app, .rtfd and the like */
 static NSMutableArray *later;           /* what to do, with what, a file; again and again: for after the drag */
 #define OPEN @"open"                    /* or one of the Workspace Manager's operations */
@@ -116,6 +123,8 @@ static dr_front front = { use_font, text_width, file_exists, draw_icon };
 - (void)settleSoon:(NSTimeInterval)delay;
 - (void)doLater;
 - (void)watch:(id)sender;
+- (void)peek:(id)sender;
+- (void)comeFor:(NSTimeInterval)seconds;
 - (void)resize;
 - (void)selectTab:(int)t;
 - (void)openItem:(int)i;
@@ -125,7 +134,7 @@ static dr_front front = { use_font, text_width, file_exists, draw_icon };
 {
     NSPanel *namePanel;
     NSTextField *nameField;
-    id frontItem;
+    id frontItem, hideItem;
 }
 - (void)newTab:(id)sender;
 - (void)removeTab:(id)sender;
@@ -201,6 +210,53 @@ static NSString *shelfFile;
     int x = sh_place(sh, (int)s.size.width);
 
     [panel setFrame:NSMakeRect(s.origin.x + x, s.origin.y + SH_ROW_H, sh->width, sh_height(sh)) display:YES];
+}
+
+/* ---- hiding at the edge ---- */
+
+- (void)slide:(BOOL)coming
+{
+    NSRect f = [panel frame], s = [[NSScreen mainScreen] frame];
+    int k, way = SH_ROW_H + (int)f.size.height;
+
+    if (coming) {
+        [self display];
+        [panel setFrameOrigin:NSMakePoint(f.origin.x, s.origin.y - f.size.height)];
+        [panel orderFrontRegardless];
+    }
+    for (k = 1; k <= STEPS; k++) {
+        [panel setFrameOrigin:NSMakePoint(f.origin.x, s.origin.y + SH_ROW_H - way * (coming ? STEPS - k : k) / STEPS)];
+        PSWait();
+        usleep(12000);
+    }
+    if (!coming) [panel orderOut:self];
+    away = !coming;
+}
+
+/* shows the shelf at least this long */
+- (void)comeFor:(NSTimeInterval)seconds
+{
+    leave = [NSDate timeIntervalSinceReferenceDate] + seconds;
+    if (away && ![NSApp isHidden]) [self slide:YES];
+}
+
+/* The kit reports the pointer only over our own windows, and there is none when the shelf is away. */
+- (void)peek:(id)sender
+{
+    float x, y;
+    NSRect s = [[NSScreen mainScreen] frame];
+    NSTimeInterval now = [NSDate timeIntervalSinceReferenceDate];
+
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(peek:) object:nil];
+    if (!sh->hiding) { [self comeFor:0]; return; }
+    if (![NSApp isHidden]) {
+        PScurrentmouse(0, &x, &y);              /* 0: in the coordinates of the screen */
+        if (dragItem >= 0 || clicking || sh_wanted(sh, (int)(x - [panel frame].origin.x), (int)(y - s.origin.y), away)) {
+            if (away) [self slide:YES];
+            if (leave < now + LINGER) leave = now + LINGER;
+        } else if (!away && now > leave) [self slide:NO];
+    }
+    [self performSelector:@selector(peek:) withObject:nil afterDelay:PEEK];
 }
 
 - (void)selectTab:(int)t
@@ -471,6 +527,7 @@ static NSString *shelfFile;
     case SH_TAB:                /* the front tab folds the shelf up and down */
         if (sh->collapsed || i == sh->current) {
             sh->collapsed = !sh->collapsed;
+            [self comeFor:2.0];         /* folded, it is no longer under the pointer */
             [self selectTab:i];
             [self resize];
         } else [self selectTab:i];
@@ -612,6 +669,17 @@ static NSString *shelfFile;
     [view changed];
 }
 
+- (void)nameHiding { [hideItem setTitle:sh->hiding ? @"Don't Hide at Edge" : @"Hide at Edge"]; }
+
+- (void)toggleHiding:(id)sender
+{
+    sh->hiding = !sh->hiding;
+    [self nameHiding];
+    [view changed];
+    [view comeFor:1.5];
+    [view peek:self];
+}
+
 - (void)info:(id)sender
 {
     NSRunAlertPanel(@"Tabbycat", @"Version %s\nA tabbed shelf for files, folders and applications, after the one in the OPENSTEP 4.0 prerelease.",
@@ -648,6 +716,7 @@ static NSString *shelfFile;
     [bar setSubmenu:m forItem:[bar addItemWithTitle:@"Item" action:0 keyEquivalent:@""]];
 
     frontItem = [self menu:bar item:@"Don't Keep in Front" action:@selector(toggleFront:) key:@""];
+    hideItem = [self menu:bar item:@"Don't Hide at Edge" action:@selector(toggleHiding:) key:@""];
     [bar addItemWithTitle:@"Hide" action:@selector(hide:) keyEquivalent:@"h"];
     [bar addItemWithTitle:@"Quit" action:@selector(terminate:) keyEquivalent:@"q"];
     [bar sizeToFit];
@@ -679,14 +748,21 @@ static NSString *shelfFile;
     [self applyLevel];
     [view resize];
     [panel orderFront:self];
+    [self nameHiding];
     [view watch:self];
+    [view comeFor:2.0];                 /* so that one sees where it goes */
+    [view peek:self];
 }
 
 - (void)applicationWillTerminate:(NSNotification *)n { sh_save(sh, [shelfFile cString]); }
 - (void)applicationDidFinishLaunching:(NSNotification *)n { [self start]; }
 
 /* files may have come and gone while another application was in front */
-- (void)applicationDidBecomeActive:(NSNotification *)n { [view setNeedsDisplay:YES]; }
+- (void)applicationDidBecomeActive:(NSNotification *)n
+{
+    [view setNeedsDisplay:YES];
+    [view comeFor:2.0];                 /* the menu is about what is on it */
+}
 @end
 
 int main(int argc, char *argv[])

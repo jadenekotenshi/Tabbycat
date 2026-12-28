@@ -94,6 +94,13 @@ int main(void)
     OK(sh_place(u, 1024) == 128 && u->width == 768 && sh_place(u, 1280) == 160 && u->width == 960);
     OK(sh_place(u, 1120) == 140 && 140 + u->width + 140 == 1120);
 
+    OK(sh_wanted(u, 0, 0, 1) && sh_wanted(u, 839, 1, 1) && !sh_wanted(u, 840, 0, 1) && !sh_wanted(u, -1, 0, 1));
+    OK(!sh_wanted(u, 400, 2, 1) && sh_wanted(u, 400, 2, 0) && sh_wanted(u, 400, SH_ROW_H + 90, 0));
+    OK(!sh_wanted(u, 400, 400, 0) && !sh_wanted(u, -40, 0, 0) && !sh_wanted(u, 900, 100, 0));
+    u->hiding = 1;
+    OK(sh_save(u, file) && (u->hiding = 0, sh_load(u, file)) && u->hiding == 1);
+    remove(file);
+
     /* layout: what is drawn somewhere is what a click there hits */
     sh_free(u);
     u = sh_new();

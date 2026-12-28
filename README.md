@@ -4,6 +4,10 @@ A tabbed shelf for NeXTSTEP 3.3 and OPENSTEP 4.2, after the one in the OPENSTEP 
 the bottom of the screen, three quarters as wide, above the row where application icons and miniwindows go, and holds
 files, folders and applications dragged from the Workspace Manager.
 
+![Tabbycat on OPENSTEP 4.2, in colour](docs/openstep42.png)
+
+![Tabbycat on NeXTSTEP 3.3, in four greys](docs/nextstep33.png)
+
 ## Using it
 
 - **Drag** something from the File Viewer onto the shelf, or onto a tab. The black line shows where it will go. The
@@ -22,6 +26,9 @@ files, folders and applications dragged from the Workspace Manager.
 - **Drag an item off** and drop it where nothing takes it, and it is gone from the shelf (the file is not touched).
 - **+** makes a new tab. The Tab menu renames, moves and removes the front one.
 - **Click the front tab** to fold the shelf down to its tabs, and again to bring it back.
+- **Hide at Edge** in the menu makes the shelf slide away when it is not in use. Move the pointer to the bottom edge of
+  the screen, below where the shelf was, and it comes back, also while dragging something. **Don't Hide at Edge** turns
+  that off again.
 - **Don't Keep in Front** in the menu lets other windows cover the shelf.
 - **Move or rename a file** and its item follows within some seconds, as long as the file stays on the same disk. That
   goes for folders and what is in them, and for what was moved while Tabbycat was not running.
@@ -62,11 +69,11 @@ Three things learned on the machines:
 
 ## State
 
-Version 0.5. Tried on Intel, in emulators: NeXTSTEP 3.3 at 1024x768 in four greys, OPENSTEP 4.2 at 1280x1024 in
+Version 0.6. Tried on Intel, in emulators: NeXTSTEP 3.3 at 1024x768 in four greys, OPENSTEP 4.2 at 1280x1024 in
 colour. The fat build for 3.3 links for all four processors, but only Intel has been run. The fat build for 4.2 has
 been compiled, not linked: the test system had Intel frameworks only.
 
-Not there yet: hiding at the edge of the screen until the pointer gets there, and a second screen.
+Not there yet: a second screen.
 
 ## Licence
 

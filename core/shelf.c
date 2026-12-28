@@ -279,7 +279,8 @@ int sh_save(const shelf *s, const char *file)
     sprintf(tmp, "%s.new", file);
     f = fopen(tmp, "w");
     if (!f) { free(tmp); return 0; }
-    fprintf(f, "Tabbycat 1\ncurrent %d\ncollapsed %d\nfloating %d\n", s->current, s->collapsed, s->floating);
+    fprintf(f, "Tabbycat 1\ncurrent %d\ncollapsed %d\nfloating %d\nhiding %d\n",
+            s->current, s->collapsed, s->floating, s->hiding);
     for (t = 0; t < s->ntabs; t++) {
         put_escaped(f, "tab", s->tabs[t].name);
         for (i = 0; i < s->tabs[t].nitems; i++) {
@@ -360,6 +361,7 @@ int sh_load(shelf *s, const char *file)
             else if (!strcmp(l, "current")) n->current = atoi(v);
             else if (!strcmp(l, "collapsed")) n->collapsed = atoi(v) != 0;
             else if (!strcmp(l, "floating")) n->floating = atoi(v) != 0;
+            else if (!strcmp(l, "hiding")) n->hiding = atoi(v) != 0;
         }                                       /* unknown keys are for later versions: skipped */
         free(l);
     }
@@ -398,6 +400,13 @@ int sh_place(shelf *s, int screen)
 }
 
 int sh_height(const shelf *s) { return s->collapsed ? SH_TAB_H : SH_HEIGHT; }
+
+int sh_wanted(const shelf *s, int x, int y, int away)
+{
+    if (away) return x >= 0 && x < s->width && y <= 1;
+    /* the way there leads over the row below; and a little outside is not yet outside */
+    return x >= -12 && x < s->width + 12 && y < SH_ROW_H + sh_height(s) + 12;
+}
 
 static int base_y(const shelf *s) { return s->collapsed ? 0 : SH_BODY_H; }
 

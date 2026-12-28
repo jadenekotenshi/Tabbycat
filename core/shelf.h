@@ -46,6 +46,7 @@ typedef struct {
     int current;
     int collapsed;              /* only the tabs are shown */
     int floating;               /* in front of ordinary windows */
+    int hiding;                 /* away until the pointer comes to the edge of the screen */
     int width;                  /* of the view, set by the front end */
 } shelf;
 
@@ -85,6 +86,9 @@ int  sh_open(shelf *s, const char *file);
 /* ---- layout ---- */
 int  sh_place(shelf *s, int screen);            /* sets the width for a screen this wide; the left end */
 int  sh_height(const shelf *s);
+/* With `hiding`: whether the shelf is to be on the screen with the pointer at x (from the left end of
+ * the shelf), y (from the bottom of the screen), when it is away now or not. */
+int  sh_wanted(const shelf *s, int x, int y, int away);
 int  sh_visible(const shelf *s);                /* icons that fit at once */
 int  sh_scrolls(const shelf *s);                /* the current tab has more than fit */
 void sh_scroll(shelf *s, int by);
