@@ -1,0 +1,51 @@
+# Tabbycat on NeXTSTEP 3.3, with the system's own make and cc.
+#
+#   make -f Makefile.nextstep             build Tabbycat.app
+#   make -f Makefile.nextstep test        the tests of the shelf's core
+#   make -f Makefile.nextstep install     into /LocalApps
+#   make -f Makefile.nextstep fat         for all of $(FATARCHS), where the compiler has them
+CC       = cc
+ARCHS    =
+FATARCHS = -arch m68k -arch i386 -arch hppa -arch sparc
+CFLAGS   = -O -Wall $(ARCHS)
+LIBS     = -lNeXT_s
+APP      = Tabbycat.app
+APPDIR   = /LocalApps
+OBJS     = core/shelf.o ui/draw.o nextstep/Tabbycat.o
+
+# The Workspace Manager takes the icon from this segment, and does not start an application without one.
+ICON     = -sectcreate __ICON __header ui/Tabbycat.iconheader -segprot __ICON r r \
+           -sectcreate __ICON app ui/Tabbycat.tiff
+
+.SUFFIXES: .c .m .o
+
+all: $(APP)/Tabbycat
+
+.c.o:
+	$(CC) $(CFLAGS) -c $< -o $@
+
+.m.o:
+	$(CC) $(CFLAGS) -c $< -o $@
+
+core/shelf.o: core/shelf.h
+ui/draw.o: ui/draw.h core/shelf.h
+nextstep/Tabbycat.o: ui/draw.h core/shelf.h
+
+$(APP)/Tabbycat: $(OBJS) ui/Tabbycat.iconheader ui/Tabbycat.tiff
+	-mkdir $(APP)
+	$(CC) $(ARCHS) -o $(APP)/Tabbycat $(OBJS) $(ICON) $(LIBS)
+
+test: core/shelf.o
+	-mkdir build
+	$(CC) $(CFLAGS) -o build/test_shelf tests/test_shelf.c core/shelf.o
+	build/test_shelf
+
+fat: clean
+	$(MAKE) -f Makefile.nextstep all ARCHS="$(FATARCHS)"
+
+install: all
+	rm -rf $(APPDIR)/$(APP)
+	cp -r $(APP) $(APPDIR)/
+
+clean:
+	rm -rf build $(APP) $(OBJS)

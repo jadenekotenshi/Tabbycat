@@ -1,0 +1,54 @@
+# Tabbycat
+
+A tabbed shelf for NeXTSTEP 3.3 and OPENSTEP 4.2, after the one in the OPENSTEP 4.0 prerelease. It lies along the
+bottom of the screen, above the row where application icons and miniwindows go and left of the Dock, and holds files,
+folders and applications dragged from the Workspace Manager.
+
+## Using it
+
+- **Drag** something from the File Viewer onto the shelf, or onto a tab. The black line shows where it will go. The
+  file itself is not moved or copied; the shelf only remembers where it is.
+- **Double-click** an item to open it.
+- **Drag an item** along the shelf to reorder it, or onto another tab to move it there. Wait over a tab for a moment
+  and it comes to the front. Dragged to the Workspace Manager or another application, it is that file.
+- **Drag an item off** and drop it where nothing takes it, and it is gone from the shelf (the file is not touched).
+- **+** makes a new tab. The Tab menu renames, moves and removes the front one.
+- **Click the front tab** to fold the shelf down to its tabs, and again to bring it back.
+- **Don't Keep in Front** in the menu lets other windows cover the shelf.
+- An item whose file is missing is shown in grey.
+
+The contents are kept in `~/Library/Tabbycat.shelf`, a text file that both systems read, saved after every change.
+To have the shelf at every login, put Tabbycat in the Dock and turn on its automatic launch in the Workspace
+Manager's preferences.
+
+## Building
+
+With the system's own `make` and `cc`:
+
+    make -f Makefile.nextstep       # NeXTSTEP 3.3
+    make -f Makefile.openstep       # OPENSTEP 4.2
+
+then `... install` for `/LocalApps`, or `... fat` for every processor. `make test` runs the core's tests on any
+machine.
+
+## How it is made
+
+- `core/shelf.c`: tabs, items, the saved file, and where everything is on the screen. Plain C89, tested without a NeXT.
+- `ui/draw.m`: the drawing, in PostScript operators that both systems have.
+- `nextstep/Tabbycat.m`, `openstep/Tabbycat.m`: the window, mouse, dragging, menus. The same program twice, as the
+  two Application Kits share no class names. A change to one usually belongs in the other.
+
+Two things learned on the machines:
+
+- While something is dragged over the shelf, the Workspace Manager waits for our answer. Asking it anything then (an
+  icon, say) leaves both waiting for each other. So nothing is asked before the drag is over: see `dragging`.
+- On 3.3, views in a new window do not draw until the *window* has been sent `display`.
+
+## State
+
+Version 0.1. Tried on Intel, in emulators: NeXTSTEP 3.3 at 1024x768 in four greys, OPENSTEP 4.2 at 1280x1024 in
+colour. The fat build for 3.3 links for all four processors, but only Intel has been run. The fat build for 4.2 has
+been compiled, not linked: the test system had Intel frameworks only.
+
+Not there yet: opening a file by dropping it on an application on the shelf, hiding at the edge of the screen until
+the pointer gets there, a second screen, and following a file that is moved.
