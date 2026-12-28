@@ -52,3 +52,7 @@ been compiled, not linked: the test system had Intel frameworks only.
 
 Not there yet: opening a file by dropping it on an application on the shelf, hiding at the edge of the screen until
 the pointer gets there, a second screen, and following a file that is moved.
+
+## Licence
+
+MIT: see `LICENSE`.
