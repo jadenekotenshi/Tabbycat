@@ -1,3 +1,7 @@
 build
 *.o
 Tabbycat.app
+Tabbycat.pkg
+pkgroot
+Tabbycat.info
+dist

@@ -41,6 +41,16 @@ The contents are kept in `~/Library/Tabbycat.shelf`, a text file that both syste
 To have the shelf at every login, put Tabbycat in the Dock and turn on its automatic launch in the Workspace
 Manager's preferences.
 
+## Installing
+
+`Tabbycat-0.7-NS33-NIHS.tar.gz` is for NeXTSTEP 3.3 on NeXT, Intel, HP PA-RISC and SPARC; `Tabbycat-0.7-OS42-NIS.tar.gz`
+is for OPENSTEP 4.2 on NeXT, Intel and SPARC. On the machine itself:
+
+    gzip -dc Tabbycat-0.7-NS33-NIHS.tar.gz | tar xf -
+
+Then double-click `Tabbycat.pkg` for the Installer. It puts Tabbycat in `/LocalApps`, for the processor of that machine
+unless more are chosen.
+
 ## Building
 
 With the system's own `make` and `cc`:
@@ -48,7 +58,8 @@ With the system's own `make` and `cc`:
     make -f Makefile.nextstep       # NeXTSTEP 3.3
     make -f Makefile.openstep       # OPENSTEP 4.2
 
-then `... install` for `/LocalApps`, or `... fat` for every processor. For a fat build on 4.2 the system itself
+then `... install` for `/LocalApps`, or `... fat` for every processor. `... dist` makes the archives above, with the
+fat build as an Installer package. For a fat build on 4.2 the system itself
 must have been installed for every processor: the developer tools and libraries, then User Patch 4 and Developer
 Patch 4, whose AppKit and Foundation replace those before them. `make test` runs the core's tests on any
 machine.

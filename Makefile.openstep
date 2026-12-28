@@ -4,6 +4,8 @@
 #   make -f Makefile.openstep test        the tests of the shelf's core
 #   make -f Makefile.openstep install     into /LocalApps
 #   make -f Makefile.openstep fat         for all of $(FATARCHS), where the compiler has them
+#   make -f Makefile.openstep pkg         Tabbycat.pkg for the Installer, of what is built
+#   make -f Makefile.openstep dist        the fat build as a package, in Tabbycat-VERSION-OS42-NIS.tar.gz
 CC       = cc
 ARCHS    =
 FATARCHS = -arch m68k -arch i386 -arch sparc
@@ -11,6 +13,8 @@ CFLAGS   = -O -Wall -DOPENSTEP $(ARCHS)
 LIBS     = -framework AppKit -framework Foundation
 APP      = Tabbycat.app
 APPDIR   = /LocalApps
+PKG      = Tabbycat.pkg
+VERSION  = 0.7
 OBJS     = core/shelf.o core/track.o ui/draw.o openstep/Tabbycat.o
 
 # The Workspace Manager takes the icon from this segment, and does not start an application without one.
@@ -50,5 +54,27 @@ install: all
 	rm -rf $(APPDIR)/$(APP)
 	cp -r $(APP) $(APPDIR)/
 
+# LongFileNames NO makes the Installer unpack with installer_tar, which this package was made with.
+pkg: all
+	rm -rf $(PKG) pkgroot Tabbycat.info
+	mkdir pkgroot
+	cp -r $(APP) pkgroot/
+	chmod -R go-w,a+rX pkgroot
+	echo "Title Tabbycat" > Tabbycat.info
+	echo "Version $(VERSION)" >> Tabbycat.info
+	echo "Description A tabbed shelf for files, folders and applications, at the bottom of the screen. For OPENSTEP 4.2." >> Tabbycat.info
+	echo "DefaultLocation $(APPDIR)" >> Tabbycat.info
+	echo "DiskName Tabbycat" >> Tabbycat.info
+	echo "Relocatable YES" >> Tabbycat.info
+	echo "Application YES" >> Tabbycat.info
+	echo "UseUserMask YES" >> Tabbycat.info
+	echo "LongFileNames NO" >> Tabbycat.info
+	/NextAdmin/Installer.app/package pkgroot Tabbycat.info ui/Tabbycat.tiff
+	rm -rf pkgroot Tabbycat.info
+
+dist: fat
+	$(MAKE) -f Makefile.openstep pkg ARCHS="$(FATARCHS)"
+	tar cf - $(PKG) | gzip -9c > Tabbycat-$(VERSION)-OS42-NIS.tar.gz
+
 clean:
-	rm -rf build $(APP) $(OBJS)
+	rm -rf build $(APP) $(OBJS) $(PKG) pkgroot Tabbycat.info
