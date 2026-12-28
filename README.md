@@ -88,8 +88,8 @@ Four things learned on the machines:
 
 ## State
 
-Version 0.7.1, tried on Intel in emulators so far. Version 0.7 works on NeXTSTEP 3.3 on HP PA-RISC and Intel, and on
-OPENSTEP 4.2 on NeXT, Intel and SPARC. The NeXTSTEP 3.3 build for NeXT and SPARC links, but hasn't been tried.
+Version 0.7.1. Tabbycat works on NeXTSTEP 3.3 on HP PA-RISC and Intel, and on OPENSTEP 4.2 on NeXT, Intel and SPARC.
+The NeXTSTEP 3.3 build for NeXT and SPARC links, but hasn't been tried.
 
 More than one screen has been tried only by letting Tabbycat take the parts of one screen for several, never with real
 ones.
