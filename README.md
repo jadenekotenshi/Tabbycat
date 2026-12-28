@@ -18,7 +18,10 @@ folders and applications dragged from the Workspace Manager.
 - **+** makes a new tab. The Tab menu renames, moves and removes the front one.
 - **Click the front tab** to fold the shelf down to its tabs, and again to bring it back.
 - **Don't Keep in Front** in the menu lets other windows cover the shelf.
-- An item whose file is missing is shown in grey.
+- **Move or rename a file** and its item follows within some seconds, as long as the file stays on the same disk. That
+  goes for folders and what is in them, and for what was moved while Tabbycat was not running.
+- An item whose file is missing is shown in grey. That is so for a file in the Recycler, deleted, or moved to another
+  disk. Double-click the item to have it looked for again.
 
 The contents are kept in `~/Library/Tabbycat.shelf`, a text file that both systems read, saved after every change.
 To have the shelf at every login, put Tabbycat in the Dock and turn on its automatic launch in the Workspace
@@ -37,6 +40,9 @@ machine.
 ## How it is made
 
 - `core/shelf.c`: tabs, items, the saved file, and where everything is on the screen. Plain C89, tested without a NeXT.
+- `core/track.c`: following files that are moved. Each item's disk and inode number are kept with it. Every three
+  seconds the shelf looks whether the files are there; for one that is not, it searches its disk for the number, from the
+  old place outwards, 40 ms at a time. For a deleted file that means the whole disk, once, which can take minutes.
 - `ui/draw.m`: the drawing, in PostScript operators that both systems have.
 - `nextstep/Tabbycat.m`, `openstep/Tabbycat.m`: the window, mouse, dragging, menus. The same program twice, as the
   two Application Kits share no class names. A change to one usually belongs in the other.
@@ -51,11 +57,11 @@ Three things learned on the machines:
 
 ## State
 
-Version 0.2. Tried on Intel, in emulators: NeXTSTEP 3.3 at 1024x768 in four greys, OPENSTEP 4.2 at 1280x1024 in
+Version 0.3. Tried on Intel, in emulators: NeXTSTEP 3.3 at 1024x768 in four greys, OPENSTEP 4.2 at 1280x1024 in
 colour. The fat build for 3.3 links for all four processors, but only Intel has been run. The fat build for 4.2 has
 been compiled, not linked: the test system had Intel frameworks only.
 
-Not there yet: hiding at the edge of the screen until the pointer gets there, a second screen, and following a file that is moved.
+Not there yet: hiding at the edge of the screen until the pointer gets there, and a second screen.
 
 ## Licence
 

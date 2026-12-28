@@ -11,7 +11,7 @@ CFLAGS   = -O -Wall -DOPENSTEP $(ARCHS)
 LIBS     = -framework AppKit -framework Foundation
 APP      = Tabbycat.app
 APPDIR   = /LocalApps
-OBJS     = core/shelf.o ui/draw.o openstep/Tabbycat.o
+OBJS     = core/shelf.o core/track.o ui/draw.o openstep/Tabbycat.o
 
 # The Workspace Manager takes the icon from this segment, and does not start an application without one.
 ICON     = -sectcreate __ICON __header ui/Tabbycat.iconheader -segprot __ICON r r \
@@ -28,17 +28,20 @@ all: $(APP)/Tabbycat
 	$(CC) $(CFLAGS) -c $< -o $@
 
 core/shelf.o: core/shelf.h
+core/track.o: core/track.h core/shelf.h
 ui/draw.o: ui/draw.h core/shelf.h
-openstep/Tabbycat.o: ui/draw.h core/shelf.h
+openstep/Tabbycat.o: ui/draw.h core/shelf.h core/track.h
 
 $(APP)/Tabbycat: $(OBJS) ui/Tabbycat.iconheader ui/Tabbycat.tiff
 	-mkdir $(APP)
 	$(CC) $(ARCHS) -o $(APP)/Tabbycat $(OBJS) $(ICON) $(LIBS)
 
-test: core/shelf.o
+test: core/shelf.o core/track.o
 	-mkdir build
 	$(CC) $(CFLAGS) -o build/test_shelf tests/test_shelf.c core/shelf.o
 	build/test_shelf
+	$(CC) $(CFLAGS) -o build/test_track tests/test_track.c core/track.o core/shelf.o
+	build/test_track
 
 fat: clean
 	$(MAKE) -f Makefile.openstep all ARCHS="$(FATARCHS)"

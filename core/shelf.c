@@ -168,6 +168,7 @@ int sh_put(shelf *s, int t, const char *path, int at)
         tab->aitems = a;
     }
     memmove(&tab->items[at + 1], &tab->items[at], (tab->nitems - at) * sizeof(sh_item));
+    memset(&tab->items[at], 0, sizeof(sh_item));
     tab->items[at].path = p;
     tab->nitems++;
     return 1;
@@ -193,7 +194,15 @@ int sh_move(shelf *s, int t, int i, int to_tab, int at)
 
     if (!valid_tab(s, t) || !valid_tab(s, to_tab) || i < 0 || i >= s->tabs[t].nitems) return 0;
     if (t != to_tab) {
+        int j = sh_find(s, to_tab, s->tabs[t].items[i].path);
+
         if (!sh_put(s, to_tab, s->tabs[t].items[i].path, at)) return 0;
+        if (j < 0) {                            /* it is still the same file */
+            j = sh_find(s, to_tab, s->tabs[t].items[i].path);
+            it = s->tabs[t].items[i];
+            it.path = s->tabs[to_tab].items[j].path;
+            s->tabs[to_tab].items[j] = it;
+        }
         return sh_remove(s, t, i);
     }
     tab = &s->tabs[t];
@@ -261,7 +270,12 @@ int sh_save(const shelf *s, const char *file)
     fprintf(f, "Tabbycat 1\ncurrent %d\ncollapsed %d\nfloating %d\n", s->current, s->collapsed, s->floating);
     for (t = 0; t < s->ntabs; t++) {
         put_escaped(f, "tab", s->tabs[t].name);
-        for (i = 0; i < s->tabs[t].nitems; i++) put_escaped(f, "item", s->tabs[t].items[i].path);
+        for (i = 0; i < s->tabs[t].nitems; i++) {
+            const sh_item *it = &s->tabs[t].items[i];
+
+            put_escaped(f, "item", it->path);
+            if (it->ino) fprintf(f, "file %lu %lu %ld %ld %ld %d\n", it->dev, it->ino, it->mtime, it->size, it->type, it->searched);
+        }
     }
     fflush(f);
     ok = !ferror(f);
@@ -298,6 +312,20 @@ static char *get_line(FILE *f)
     return b;
 }
 
+/* "file" describes the item on the line before it. */
+static void read_identity(shelf *s, const char *v)
+{
+    sh_tab *t;
+    sh_item id;
+
+    if (!s->ntabs || !s->tabs[s->ntabs - 1].nitems) return;
+    t = &s->tabs[s->ntabs - 1];
+    memset(&id, 0, sizeof id);
+    if (sscanf(v, "%lu %lu %ld %ld %ld %d", &id.dev, &id.ino, &id.mtime, &id.size, &id.type, &id.searched) != 6) return;
+    id.path = t->items[t->nitems - 1].path;
+    t->items[t->nitems - 1] = id;
+}
+
 int sh_load(shelf *s, const char *file)
 {
     FILE *f = fopen(file, "r");
@@ -316,6 +344,7 @@ int sh_load(shelf *s, const char *file)
             *v++ = '\0';
             if (!strcmp(l, "tab")) ok = sh_add_tab(n, v) >= 0;
             else if (!strcmp(l, "item")) { if (n->ntabs) sh_put(n, n->ntabs - 1, v, -1); }
+            else if (!strcmp(l, "file")) read_identity(n, v);
             else if (!strcmp(l, "current")) n->current = atoi(v);
             else if (!strcmp(l, "collapsed")) n->collapsed = atoi(v) != 0;
             else if (!strcmp(l, "floating")) n->floating = atoi(v) != 0;

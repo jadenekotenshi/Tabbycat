@@ -25,6 +25,12 @@
 
 typedef struct {
     char *path;
+    /* which file it is, for track.c; ino is 0 when that is not known */
+    unsigned long dev, ino;
+    long mtime, size, type;
+    int missing;                /* times in a row it was not there, up to 3 */
+    int searched;               /* and it was not found elsewhere either */
+    int wanted;                 /* the search going on now is for this one too */
 } sh_item;
 
 typedef struct {

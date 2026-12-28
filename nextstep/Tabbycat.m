@@ -12,10 +12,14 @@
 #include <libc.h>
 #include <sys/time.h>
 #include "../core/shelf.h"
+#include "../core/track.h"
 #include "../ui/draw.h"
 
-#define VERSION "0.2"
+#define VERSION "0.3"
 #define HOVER   0.6             /* seconds over a tab, while dragging, before it comes to the front */
+#define WATCH   3.0             /* seconds between looks at whether the files are still there */
+#define SLICE   40              /* a search for a lost one works this many milliseconds, */
+#define PAUSE   0.1             /* then lets others have the machine this many seconds */
 
 static shelf *sh;
 static id fonts[2];
@@ -27,6 +31,7 @@ static char shelfFile[1024];
  * question to it (what is the icon of ...?) would leave each waiting for the other until one gives
  * up, half a minute later.  So nothing is asked before the drag is over; see -settle:. */
 static BOOL dragging = NO;
+static BOOL clicking = NO;      /* in -mouseDown:, which remembers an item by its place */
 static char **opens;            /* application, file, application, file: for after the drag */
 static int nopens;
 
@@ -138,6 +143,8 @@ static dr_front front = { use_font, text_width, file_exists, draw_icon };
     int dropApp;                /* or the application that would open it, or -1 */
     BOOL over;                  /* a drag is over the shelf now */
     BOOL carriesApp;            /* and there is an application in it */
+    sh_search *search;          /* for files that have been moved, or NULL */
+    int slices;                 /* of it since the last look at the others */
     int dragTab, dragItem;      /* the item being dragged from here, or -1 */
     int hoverTab;
     double hoverSince;
@@ -146,6 +153,7 @@ static dr_front front = { use_font, text_width, file_exists, draw_icon };
 - changed;                      /* save, and show it */
 - settle:sender;
 - openDropped;
+- watch:sender;
 - resize;
 - selectTab:(int)t;
 - openItem:(int)i;
@@ -194,11 +202,36 @@ static Controller *controller;
 
     if (selected >= sh->tabs[sh->current].nitems) selected = -1;
     [self display];
+    sh_note(sh);
     if (!sh_save(sh, shelfFile) && !told && !dragging) {
         told = YES;             /* once is enough */
         NXRunAlertPanel("Tabbycat", "The shelf could not be saved in %s.", "OK", NULL, NULL, shelfFile);
     }
     return self;
+}
+
+/* Looks whether the files are still where they were, and for those that are not. */
+- watch:sender
+{
+    int r, n = 0;
+
+    if (!dragging && !over && !clicking) {
+        if (!search || ++slices * PAUSE >= WATCH) {
+            slices = 0;
+            r = sh_watch(sh);
+            if (search && (r & SH_NEW)) { sh_search_free(search); search = NULL; }
+            if (!search && (r & SH_LOST)) search = sh_search_new(sh);
+            if (r & SH_SAVE) [self changed];
+            else if (r & SH_SEEN) [self display];
+        }
+        if (search && !sh_search_step(search, sh, SLICE, &n)) {
+            sh_search_free(search);
+            search = NULL;
+            if (!n) sh_save(sh, shelfFile);     /* that it was not found */
+        }
+        if (n) { selected = -1; [self changed]; }
+    }
+    return [self perform:@selector(watch:) with:self afterDelay:(int)((search ? PAUSE : WATCH) * 1000) cancelPrevious:YES];
 }
 
 - resize
@@ -229,6 +262,11 @@ static Controller *controller;
 
     if (i < 0 || i >= sh->tabs[sh->current].nitems) return self;
     p = sh->tabs[sh->current].items[i].path;
+    if (!file_exists(p)) {                      /* look for it once more */
+        sh_retry(sh);
+        NXBeep();
+        return self;
+    }
     if (sh_is_app(p)) ok = [[Application workspace] launchApplication:p];
     else ok = [[Application workspace] openFile:p];
     if (!ok) NXBeep();
@@ -446,6 +484,7 @@ static Controller *controller;
         [self display];
         if (down.data.mouse.click >= 2) { [self openItem:i]; break; }
         mask = [window addToEventMask:NX_LMOUSEDRAGGEDMASK];
+        clicking = YES;
         for (;;) {
             n = [NXApp getNextEvent:(NX_LMOUSEDRAGGEDMASK | NX_LMOUSEUPMASK)];
             if (n->type == NX_LMOUSEUP) break;
@@ -456,6 +495,7 @@ static Controller *controller;
                 break;
             }
         }
+        clicking = NO;
         [window setEventMask:mask];
         break;
     default:
@@ -659,9 +699,11 @@ static Controller *controller;
     [view resize];
     [panel display];            /* a new window does not let its views draw before this */
     [panel orderFront:self];
+    [view watch:self];
     return self;
 }
 
+- appWillTerminate:sender { sh_save(sh, shelfFile); return self; }
 - appDidInit:sender { return [self start]; }
 
 /* files may have come and gone while another application was in front */

@@ -11,10 +11,14 @@
 #include <sys/types.h>
 #include <sys/stat.h>
 #include "../core/shelf.h"
+#include "../core/track.h"
 #include "../ui/draw.h"
 
-#define VERSION "0.2"
+#define VERSION "0.3"
 #define HOVER   0.6             /* seconds over a tab, while dragging, before it comes to the front */
+#define WATCH   3.0             /* seconds between looks at whether the files are still there */
+#define SLICE   40              /* a search for a lost one works this many milliseconds, */
+#define PAUSE   0.1             /* then lets others have the machine this many seconds */
 
 extern int access(const char *path, int mode);
 extern int mkdir(const char *path, int mode);
@@ -28,6 +32,7 @@ static NSMutableSet *stale;             /* paths whose icon was asked for while 
  * question to it (what is the icon of ...?) would leave each waiting for the other until one gives
  * up, half a minute later.  So nothing is asked before the drag is over; see -settle:. */
 static BOOL dragging = NO;
+static BOOL clicking = NO;              /* in -mouseDown:, which remembers an item by its place */
 static NSMutableArray *opens;           /* application, file, application, file: for after the drag */
 
 static NSImage *icon_for(NSString *path)
@@ -90,6 +95,8 @@ static dr_front front = { use_font, text_width, file_exists, draw_icon };
     int dropApp;                /* or the application that would open it, or -1 */
     BOOL over;                  /* a drag is over the shelf now */
     BOOL carriesApp;            /* and there is an application in it */
+    sh_search *search;          /* for files that have been moved, or NULL */
+    int slices;                 /* of it since the last look at the others */
     int dragTab, dragItem;      /* the item being dragged from here, or -1 */
     int hoverTab;
     NSTimeInterval hoverSince;
@@ -98,6 +105,7 @@ static dr_front front = { use_font, text_width, file_exists, draw_icon };
 - (void)changed;                /* save, and show it */
 - (void)settleSoon:(NSTimeInterval)delay;
 - (void)openDropped;
+- (void)watch:(id)sender;
 - (void)resize;
 - (void)selectTab:(int)t;
 - (void)openItem:(int)i;
@@ -142,10 +150,35 @@ static NSString *shelfFile;
 
     if (selected >= sh->tabs[sh->current].nitems) selected = -1;
     [self setNeedsDisplay:YES];
+    sh_note(sh);
     if (!sh_save(sh, [shelfFile cString]) && !told && !dragging) {
         told = YES;             /* once is enough */
         NSRunAlertPanel(@"Tabbycat", @"The shelf could not be saved in %@.", @"OK", nil, nil, shelfFile);
     }
+}
+
+/* Looks whether the files are still where they were, and for those that are not. */
+- (void)watch:(id)sender
+{
+    int r, n = 0;
+
+    if (!dragging && !over && !clicking) {
+        if (!search || ++slices * PAUSE >= WATCH) {
+            slices = 0;
+            r = sh_watch(sh);
+            if (search && (r & SH_NEW)) { sh_search_free(search); search = NULL; }
+            if (!search && (r & SH_LOST)) search = sh_search_new(sh);
+            if (r & SH_SAVE) [self changed];
+            else if (r & SH_SEEN) [self setNeedsDisplay:YES];
+        }
+        if (search && !sh_search_step(search, sh, SLICE, &n)) {
+            sh_search_free(search);
+            search = NULL;
+            if (!n) sh_save(sh, [shelfFile cString]);     /* that it was not found */
+        }
+        if (n) { selected = -1; [self changed]; }
+    }
+    [self performSelector:@selector(watch:) withObject:nil afterDelay:search ? PAUSE : WATCH];
 }
 
 - (void)resize
@@ -170,6 +203,11 @@ static NSString *shelfFile;
 
     if (i < 0 || i >= sh->tabs[sh->current].nitems) return;
     p = [NSString stringWithCString:sh->tabs[sh->current].items[i].path];
+    if (!file_exists([p cString])) {            /* look for it once more */
+        sh_retry(sh);
+        NSBeep();
+        return;
+    }
     if (sh_is_app([p cString])) ok = [[NSWorkspace sharedWorkspace] launchApplication:p];
     else ok = [[NSWorkspace sharedWorkspace] openFile:p];
     if (!ok) NSBeep();
@@ -381,6 +419,7 @@ static NSString *shelfFile;
         selected = i;
         [self display];
         if ([e clickCount] >= 2) { [self openItem:i]; break; }
+        clicking = YES;
         for (;;) {
             n = [[self window] nextEventMatchingMask:(NSLeftMouseDraggedMask | NSLeftMouseUpMask)];
             if ([n type] == NSLeftMouseUp) break;
@@ -390,6 +429,7 @@ static NSString *shelfFile;
                 break;
             }
         }
+        clicking = NO;
         break;
     default:
         selected = -1;
@@ -570,8 +610,10 @@ static NSString *shelfFile;
     [self applyLevel];
     [view resize];
     [panel orderFront:self];
+    [view watch:self];
 }
 
+- (void)applicationWillTerminate:(NSNotification *)n { sh_save(sh, [shelfFile cString]); }
 - (void)applicationDidFinishLaunching:(NSNotification *)n { [self start]; }
 
 /* files may have come and gone while another application was in front */
