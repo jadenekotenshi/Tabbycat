@@ -47,6 +47,11 @@ typedef struct {
     int collapsed;              /* only the tabs are shown */
     int floating;               /* in front of ordinary windows */
     int hiding;                 /* away until the pointer comes to the edge of the screen */
+    int screen;                 /* 0 is the main one, 1 the next after it, and so on */
+    /* set by sh_place: */
+    int base;                   /* the bottom of that screen, where all of them are in one plane */
+    int row;                    /* what is left free below the shelf */
+    int under;                  /* another screen lies there: no edge to slide over */
     int width;                  /* of the view, set by the front end */
 } shelf;
 
@@ -84,7 +89,11 @@ int  sh_save(const shelf *s, const char *file); /* through a temporary file, the
 int  sh_open(shelf *s, const char *file);
 
 /* ---- layout ---- */
-int  sh_place(shelf *s, int screen);            /* sets the width for a screen this wide; the left end */
+#define SH_SCREENS 8
+/* Where the shelf goes, given where the screens are.  The main one, with the application icons, is that
+ * at 0, 0.  If the chosen one is not there now it is the main one, but the choice is kept. */
+sh_rect sh_place(shelf *s, const sh_rect *screens, int n);
+void sh_next_screen(shelf *s, int n);           /* chooses the one after that it is on */
 int  sh_height(const shelf *s);
 /* With `hiding`: whether the shelf is to be on the screen with the pointer at x (from the left end of
  * the shelf), y (from the bottom of the screen), when it is away now or not. */

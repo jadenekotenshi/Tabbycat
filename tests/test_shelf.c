@@ -91,11 +91,28 @@ int main(void)
     remove(file);
 
     u->width = 0;
-    OK(sh_place(u, 1024) == 128 && u->width == 768 && sh_place(u, 1280) == 160 && u->width == 960);
-    OK(sh_place(u, 1120) == 140 && 140 + u->width + 140 == 1120);
+    {
+        static sh_rect one[] = {{0, 0, 1024, 768}}, two[] = {{-1120, 0, 1120, 832}, {0, 0, 1280, 1024}},
+                       tall[] = {{0, 0, 1280, 1024}, {100, 1024, 1024, 768}, {1280, 0, 1120, 832}};
+
+        r = sh_place(u, one, 1);
+        OK(r.x == 128 && r.y == SH_ROW_H && r.w == 768 && u->width == 768 && r.h == sh_height(u) && !u->under && !u->base);
+        sh_next_screen(u, 1); OK(u->screen == 0);
+        r = sh_place(u, two, 2); OK(r.x == 160 && r.y == SH_ROW_H && r.w == 960);        /* main is not the first */
+        sh_next_screen(u, 2); r = sh_place(u, two, 2);
+        OK(u->screen == 1 && r.x == -980 && r.y == 0 && r.w == 840 && u->row == 0 && !u->under);
+        OK(sh_save(u, file) && (u->screen = 0, sh_load(u, file)) && u->screen == 1);
+        r = sh_place(u, one, 1); OK(r.x == 128 && u->row == SH_ROW_H && u->screen == 1);  /* gone, but remembered */
+        r = sh_place(u, tall, 3); OK(r.x == 228 && r.y == 1024 && u->base == 1024 && u->under && u->row == 0);
+        OK(sh_wanted(u, 9, 8, 1) && !sh_wanted(u, 9, 9, 1) && !sh_wanted(u, 9, -2, 1) && !sh_wanted(u, 9, -13, 0));
+        sh_next_screen(u, 3); r = sh_place(u, tall, 3); OK(r.x == 1420 && r.y == 0 && !u->under && u->row == 0);
+        sh_next_screen(u, 3); r = sh_place(u, tall, 3); OK(u->screen == 0 && r.x == 160 && u->row == SH_ROW_H && !u->under);
+        u->width = 840;
+    }
 
     OK(sh_wanted(u, 0, 0, 1) && sh_wanted(u, 839, 1, 1) && !sh_wanted(u, 840, 0, 1) && !sh_wanted(u, -1, 0, 1));
     OK(!sh_wanted(u, 400, 2, 1) && sh_wanted(u, 400, 2, 0) && sh_wanted(u, 400, SH_ROW_H + 90, 0));
+    OK(!sh_wanted(u, 400, -300, 1) && !sh_wanted(u, 400, -300, 0));
     OK(!sh_wanted(u, 400, 400, 0) && !sh_wanted(u, -40, 0, 0) && !sh_wanted(u, 900, 100, 0));
     u->hiding = 1;
     OK(sh_save(u, file) && (u->hiding = 0, sh_load(u, file)) && u->hiding == 1);

@@ -29,6 +29,8 @@ files, folders and applications dragged from the Workspace Manager.
 - **Hide at Edge** in the menu makes the shelf slide away when it is not in use. Move the pointer to the bottom edge of
   the screen, below where the shelf was, and it comes back, also while dragging something. **Don't Hide at Edge** turns
   that off again.
+- **Next Screen**, in the menu when there is more than one, moves the shelf to the next screen, where it lies at the
+  very bottom. The choice is kept; if that screen is not there another time, the shelf is on the main one.
 - **Don't Keep in Front** in the menu lets other windows cover the shelf.
 - **Move or rename a file** and its item follows within some seconds, as long as the file stays on the same disk. That
   goes for folders and what is in them, and for what was moved while Tabbycat was not running.
@@ -71,11 +73,12 @@ Three things learned on the machines:
 
 ## State
 
-Version 0.6. Tried on Intel, in emulators: NeXTSTEP 3.3 at 1024x768 in four greys, OPENSTEP 4.2 at 1280x1024 in
+Version 0.7. Tried on Intel, in emulators: NeXTSTEP 3.3 at 1024x768 in four greys, OPENSTEP 4.2 at 1280x1024 in
 colour. The fat builds link for every processor (3.3: m68k, Intel, HP PA-RISC and SPARC; 4.2: m68k, Intel and SPARC),
 but only Intel has been run.
 
-Not there yet: a second screen.
+More than one screen has been tried only by letting Tabbycat take the parts of one screen for several, never with real
+ones.
 
 ## Licence
 

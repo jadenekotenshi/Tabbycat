@@ -16,7 +16,7 @@
 #include "../core/track.h"
 #include "../ui/draw.h"
 
-#define VERSION "0.6"
+#define VERSION "0.7"
 #define HOVER   0.6             /* seconds over a tab, while dragging, before it comes to the front */
 #define WATCH   3.0             /* seconds between looks at whether the files are still there */
 #define SLICE   40              /* a search for a lost one works this many milliseconds, */
@@ -204,28 +204,44 @@ static NSString *shelfFile;
     [self performSelector:@selector(watch:) withObject:nil afterDelay:search ? PAUSE : WATCH];
 }
 
+/* not +mainScreen: that is where the key window is */
+static int screens(sh_rect *r)
+{
+    NSArray *a = [NSScreen screens];
+    int i, n = [a count];
+
+    if (n > SH_SCREENS) n = SH_SCREENS;
+    for (i = 0; i < n; i++) {
+        NSRect f = [[a objectAtIndex:i] frame];
+
+        r[i].x = (int)f.origin.x; r[i].y = (int)f.origin.y;
+        r[i].w = (int)f.size.width; r[i].h = (int)f.size.height;
+    }
+    return n;
+}
+
 - (void)resize
 {
-    NSRect s = [[NSScreen mainScreen] frame];
-    int x = sh_place(sh, (int)s.size.width);
+    sh_rect all[SH_SCREENS], r;
 
-    [panel setFrame:NSMakeRect(s.origin.x + x, s.origin.y + SH_ROW_H, sh->width, sh_height(sh)) display:YES];
+    r = sh_place(sh, all, screens(all));
+    [panel setFrame:NSMakeRect(r.x, r.y, r.w, r.h) display:YES];
 }
 
 /* ---- hiding at the edge ---- */
 
 - (void)slide:(BOOL)coming
 {
-    NSRect f = [panel frame], s = [[NSScreen mainScreen] frame];
-    int k, way = SH_ROW_H + (int)f.size.height;
+    NSRect f = [panel frame];
+    int k, way = sh->row + (int)f.size.height;
 
     if (coming) {
         [self display];
-        [panel setFrameOrigin:NSMakePoint(f.origin.x, s.origin.y - f.size.height)];
+        if (!sh->under) [panel setFrameOrigin:NSMakePoint(f.origin.x, sh->base - f.size.height)];
         [panel orderFrontRegardless];
     }
-    for (k = 1; k <= STEPS; k++) {
-        [panel setFrameOrigin:NSMakePoint(f.origin.x, s.origin.y + SH_ROW_H - way * (coming ? STEPS - k : k) / STEPS)];
+    for (k = 1; k <= STEPS && !sh->under; k++) {
+        [panel setFrameOrigin:NSMakePoint(f.origin.x, sh->base + sh->row - way * (coming ? STEPS - k : k) / STEPS)];
         PSWait();
         usleep(12000);
     }
@@ -244,14 +260,13 @@ static NSString *shelfFile;
 - (void)peek:(id)sender
 {
     float x, y;
-    NSRect s = [[NSScreen mainScreen] frame];
     NSTimeInterval now = [NSDate timeIntervalSinceReferenceDate];
 
     [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(peek:) object:nil];
     if (!sh->hiding) { [self comeFor:0]; return; }
     if (![NSApp isHidden]) {
         PScurrentmouse(0, &x, &y);              /* 0: in the coordinates of the screen */
-        if (dragItem >= 0 || clicking || sh_wanted(sh, (int)(x - [panel frame].origin.x), (int)(y - s.origin.y), away)) {
+        if (dragItem >= 0 || clicking || sh_wanted(sh, (int)(x - [panel frame].origin.x), (int)y - sh->base, away)) {
             if (away) [self slide:YES];
             if (leave < now + LINGER) leave = now + LINGER;
         } else if (!away && now > leave) [self slide:NO];
@@ -680,6 +695,16 @@ static NSString *shelfFile;
     [view peek:self];
 }
 
+- (void)nextScreen:(id)sender
+{
+    sh_rect all[SH_SCREENS];
+
+    sh_next_screen(sh, screens(all));
+    [view changed];
+    [view resize];
+    [view comeFor:2.0];
+}
+
 - (void)info:(id)sender
 {
     NSRunAlertPanel(@"Tabbycat", @"Version %s\nA tabbed shelf for files, folders and applications, after the one in the OPENSTEP 4.0 prerelease.",
@@ -696,6 +721,7 @@ static NSString *shelfFile;
 
 - (void)buildMenu
 {
+    sh_rect all[SH_SCREENS];
     NSMenu *bar = [[NSMenu alloc] initWithTitle:@"Tabbycat"], *m;
 
     m = [[[NSMenu alloc] initWithTitle:@"Info"] autorelease];
@@ -717,6 +743,7 @@ static NSString *shelfFile;
 
     frontItem = [self menu:bar item:@"Don't Keep in Front" action:@selector(toggleFront:) key:@""];
     hideItem = [self menu:bar item:@"Don't Hide at Edge" action:@selector(toggleHiding:) key:@""];
+    if (screens(all) > 1) [self menu:bar item:@"Next Screen" action:@selector(nextScreen:) key:@""];
     [bar addItemWithTitle:@"Hide" action:@selector(hide:) keyEquivalent:@"h"];
     [bar addItemWithTitle:@"Quit" action:@selector(terminate:) keyEquivalent:@"q"];
     [bar sizeToFit];

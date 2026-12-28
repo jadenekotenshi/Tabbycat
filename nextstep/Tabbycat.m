@@ -15,7 +15,7 @@
 #include "../core/track.h"
 #include "../ui/draw.h"
 
-#define VERSION "0.6"
+#define VERSION "0.7"
 #define HOVER   0.6             /* seconds over a tab, while dragging, before it comes to the front */
 #define WATCH   3.0             /* seconds between looks at whether the files are still there */
 #define SLICE   40              /* a search for a lost one works this many milliseconds, */
@@ -254,15 +254,28 @@ static Controller *controller;
     return [self perform:@selector(watch:) with:self afterDelay:(int)((search ? PAUSE : WATCH) * 1000) cancelPrevious:YES];
 }
 
+/* not -mainScreen: that is where the key window is */
+static int screens(sh_rect *r)
+{
+    const NXScreen *s;
+    int i, n;
+
+    [NXApp getScreens:&s count:&n];
+    if (n > SH_SCREENS) n = SH_SCREENS;
+    for (i = 0; i < n; i++) {
+        r[i].x = (int)s[i].screenBounds.origin.x; r[i].y = (int)s[i].screenBounds.origin.y;
+        r[i].w = (int)s[i].screenBounds.size.width; r[i].h = (int)s[i].screenBounds.size.height;
+    }
+    return n;
+}
+
 - resize
 {
-    const NXScreen *s = [NXApp mainScreen];
-    NXRect r = s->screenBounds;
+    sh_rect all[SH_SCREENS], p;
+    NXRect r;
 
-    r.origin.x += sh_place(sh, (int)r.size.width);
-    r.origin.y += SH_ROW_H;
-    r.size.width = sh->width;
-    r.size.height = sh_height(sh);
+    p = sh_place(sh, all, screens(all));
+    NXSetRect(&r, (float)p.x, (float)p.y, (float)p.w, (float)p.h);
     [panel placeWindowAndDisplay:&r];
     return self;
 }
@@ -271,20 +284,18 @@ static Controller *controller;
 
 - slide:(BOOL)coming
 {
-    const NXScreen *s = [NXApp mainScreen];
-    float bottom = s->screenBounds.origin.y;
     NXRect f;
     int k, way;
 
     [panel getFrame:&f];
-    way = SH_ROW_H + (int)f.size.height;
+    way = sh->row + (int)f.size.height;
     if (coming) {
         [self display];
-        [panel moveTo:f.origin.x :bottom - f.size.height];
+        if (!sh->under) [panel moveTo:f.origin.x :sh->base - f.size.height];
         [panel orderFrontRegardless];
     }
-    for (k = 1; k <= STEPS; k++) {
-        [panel moveTo:f.origin.x :bottom + SH_ROW_H - way * (coming ? STEPS - k : k) / STEPS];
+    for (k = 1; k <= STEPS && !sh->under; k++) {
+        [panel moveTo:f.origin.x :(float)(sh->base + sh->row) - way * (coming ? STEPS - k : k) / STEPS];
         NXPing();
         usleep(12000);
     }
@@ -304,7 +315,6 @@ static Controller *controller;
 /* The kit reports the pointer only over our own windows, and there is none when the shelf is away. */
 - peek:sender
 {
-    const NXScreen *s = [NXApp mainScreen];
     NXRect f;
     float x, y;
     double now = seconds();
@@ -313,7 +323,7 @@ static Controller *controller;
     if (![NXApp isHidden]) {
         PScurrentmouse(0, &x, &y);              /* 0: in the coordinates of the screen */
         [panel getFrame:&f];
-        if (dragItem >= 0 || clicking || sh_wanted(sh, (int)(x - f.origin.x), (int)(y - s->screenBounds.origin.y), away)) {
+        if (dragItem >= 0 || clicking || sh_wanted(sh, (int)(x - f.origin.x), (int)y - sh->base, away)) {
             if (away) [self slide:YES];
             if (leave < now + LINGER) leave = now + LINGER;
         } else if (!away && now > leave) [self slide:NO];
@@ -766,6 +776,17 @@ static Controller *controller;
     return self;
 }
 
+- nextScreen:sender
+{
+    sh_rect all[SH_SCREENS];
+
+    sh_next_screen(sh, screens(all));
+    [view changed];
+    [view resize];
+    [view comeFor:2.0];
+    return self;
+}
+
 - info:sender
 {
     NXRunAlertPanel("Tabbycat", "Version %s\nA tabbed shelf for files, folders and applications, after the one in the OPENSTEP 4.0 prerelease.",
@@ -783,6 +804,7 @@ static Controller *controller;
 
 - buildMenu
 {
+    sh_rect all[SH_SCREENS];
     Menu *bar = [[Menu alloc] initTitle:"Tabbycat"], *m;
 
     m = [[Menu alloc] initTitle:"Info"];
@@ -807,6 +829,7 @@ static Controller *controller;
 
     frontItem = [self menu:bar item:"Don't Keep in Front" action:@selector(toggleFront:) key:0];
     hideItem = [self menu:bar item:"Don't Hide at Edge" action:@selector(toggleHiding:) key:0];
+    if (screens(all) > 1) [self menu:bar item:"Next Screen" action:@selector(nextScreen:) key:0];
     [[bar addItem:"Hide" action:@selector(hide:) keyEquivalent:'h'] setTarget:NXApp];
     [[bar addItem:"Quit" action:@selector(terminate:) keyEquivalent:'q'] setTarget:NXApp];
     [bar sizeToFit];

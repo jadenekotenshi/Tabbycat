@@ -279,8 +279,8 @@ int sh_save(const shelf *s, const char *file)
     sprintf(tmp, "%s.new", file);
     f = fopen(tmp, "w");
     if (!f) { free(tmp); return 0; }
-    fprintf(f, "Tabbycat 1\ncurrent %d\ncollapsed %d\nfloating %d\nhiding %d\n",
-            s->current, s->collapsed, s->floating, s->hiding);
+    fprintf(f, "Tabbycat 1\ncurrent %d\ncollapsed %d\nfloating %d\nhiding %d\nscreen %d\n",
+            s->current, s->collapsed, s->floating, s->hiding, s->screen);
     for (t = 0; t < s->ntabs; t++) {
         put_escaped(f, "tab", s->tabs[t].name);
         for (i = 0; i < s->tabs[t].nitems; i++) {
@@ -362,6 +362,7 @@ int sh_load(shelf *s, const char *file)
             else if (!strcmp(l, "collapsed")) n->collapsed = atoi(v) != 0;
             else if (!strcmp(l, "floating")) n->floating = atoi(v) != 0;
             else if (!strcmp(l, "hiding")) n->hiding = atoi(v) != 0;
+            else if (!strcmp(l, "screen")) n->screen = atoi(v) > 0 ? atoi(v) : 0;
         }                                       /* unknown keys are for later versions: skipped */
         free(l);
     }
@@ -392,20 +393,41 @@ int sh_open(shelf *s, const char *file)
 /* ---- layout ---- */
 
 /* three quarters of the screen, in the middle */
-int sh_place(shelf *s, int screen)
+static int screen_now(const shelf *s, int n) { return s->screen > 0 && s->screen < n ? s->screen : 0; }
+
+sh_rect sh_place(shelf *s, const sh_rect *screens, int n)
 {
-    s->width = screen * 3 / 4;
+    sh_rect r, on;
+    int i, main = 0, chosen;
+
+    for (i = n - 1; i >= 0; i--) if (screens[i].x == 0 && screens[i].y == 0) main = i;
+    chosen = (main + screen_now(s, n)) % n;
+    on = screens[chosen];
+    s->width = on.w * 3 / 4;
     clamp_first(s, s->current);
-    return (screen - s->width) / 2;
+    s->base = on.y;
+    s->row = chosen == main ? SH_ROW_H : 0;
+    r.x = on.x + (on.w - s->width) / 2;
+    r.y = on.y + s->row;
+    r.w = s->width;
+    r.h = sh_height(s);
+    s->under = 0;
+    for (i = 0; i < n; i++)
+        if (i != chosen && screens[i].x < r.x + r.w && screens[i].x + screens[i].w > r.x
+            && screens[i].y < on.y && screens[i].y + screens[i].h > on.y - SH_HEIGHT) s->under = 1;
+    return r;
 }
+
+void sh_next_screen(shelf *s, int n) { s->screen = (screen_now(s, n) + 1) % n; }
 
 int sh_height(const shelf *s) { return s->collapsed ? SH_TAB_H : SH_HEIGHT; }
 
 int sh_wanted(const shelf *s, int x, int y, int away)
 {
-    if (away) return x >= 0 && x < s->width && y <= 1;
+    /* with a screen below, the pointer does not stop at the edge: a wider one, so as not to miss it */
+    if (away) return x >= 0 && x < s->width && y >= -1 && y <= (s->under ? 8 : 1);
     /* the way there leads over the row below; and a little outside is not yet outside */
-    return x >= -12 && x < s->width + 12 && y < SH_ROW_H + sh_height(s) + 12;
+    return x >= -12 && x < s->width + 12 && y >= -12 && y < s->row + sh_height(s) + 12;
 }
 
 static int base_y(const shelf *s) { return s->collapsed ? 0 : SH_BODY_H; }
