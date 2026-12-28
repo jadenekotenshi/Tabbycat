@@ -13,9 +13,10 @@
 #include <sys/time.h>
 #include "../core/shelf.h"
 #include "../core/track.h"
+#include "../core/launch.h"
 #include "../ui/draw.h"
 
-#define VERSION "0.7"
+#define VERSION "0.7.1"
 #define HOVER   0.6             /* seconds over a tab, while dragging, before it comes to the front */
 #define WATCH   3.0             /* seconds between looks at whether the files are still there */
 #define SLICE   40              /* a search for a lost one works this many milliseconds, */
@@ -23,8 +24,10 @@
 #define PEEK    0.1             /* seconds between looks at the pointer, when hiding */
 #define LINGER  0.7             /* seconds the shelf stays after the pointer has left */
 #define STEPS   6               /* of the slide in and out */
+#define TURN    0.2             /* seconds for becoming the active application to take effect */
 
 static shelf *sh;
+static char *program;           /* this one's path */
 static id fonts[2];
 static HashTable *icons;        /* path -> NXImage */
 static HashTable *stale;        /* paths whose icon was asked for while the file was missing */
@@ -39,9 +42,25 @@ static BOOL away = NO;          /* hidden at the edge now */
 static double leave;            /* when to hide, if the pointer does not come back */
 static HashTable *folders;      /* paths that are folders to the user: not .app, .rtfd and the like */
 typedef struct { const char *what; char *with, *file; } job;
+typedef struct { char *app, **files; int n; } start;    /* what to open, once it is not our turn */
 static job *later;              /* for after the drag */
 static int nlater;
 #define OPEN "open"             /* or one of the Workspace Manager's operations */
+
+/* An icon is as large as whoever made it liked, and the Workspace Manager hands it over like that. */
+static void fit(NXImage *im)
+{
+    NXSize z;
+    float most;
+
+    [im getSize:&z];
+    most = z.width > z.height ? z.width : z.height;
+    if (most <= SH_ICON) return;
+    z.width *= SH_ICON / most;
+    z.height *= SH_ICON / most;
+    [im setScalable:YES];
+    [im setSize:&z];
+}
 
 static NXImage *icon_for(const char *path)
 {
@@ -51,7 +70,10 @@ static NXImage *icon_for(const char *path)
 
     if (!im && !dragging) {
         im = [[Application workspace] getIconForFile:path];
-        if (im) [icons insertKey:NXUniqueString(path) value:(void *)im];
+        if (im) {
+            fit(im);
+            [icons insertKey:NXUniqueString(path) value:(void *)im];
+        }
         [folders removeKey:path];
         if ([[Application workspace] getInfoForFile:path application:&app type:&type] && type &&
             (!strcmp(type, NXDirectoryFileType) || !strcmp(type, NXFilesystemFileType)))
@@ -173,6 +195,7 @@ static dr_front front = { use_font, text_width, file_exists, draw_icon };
 - resize;
 - selectTab:(int)t;
 - openItem:(int)i;
+- open:(char **)files count:(int)n with:(const char *)app;
 @end
 
 @interface Controller : Object
@@ -231,6 +254,7 @@ static Controller *controller;
 {
     int r, t, i, n = 0;
 
+    if (la_failed()) NXBeep();                  /* something could not be opened */
     if (!dragging && !over && !clicking) {
         if (!search || ++slices * PAUSE >= WATCH) {
             slices = 0;
@@ -340,8 +364,7 @@ static int screens(sh_rect *r)
 
 - openItem:(int)i
 {
-    const char *p;
-    BOOL ok;
+    char *p;
 
     if (i < 0 || i >= sh->tabs[sh->current].nitems) return self;
     p = sh->tabs[sh->current].items[i].path;
@@ -350,10 +373,36 @@ static int screens(sh_rect *r)
         NXBeep();
         return self;
     }
-    if (sh_is_app(p)) ok = [[Application workspace] launchApplication:p];
-    else ok = [[Application workspace] openFile:p];
-    if (!ok) NXBeep();
-    else [NXApp deactivateSelf];                /* the other application's turn */
+    return [self open:&p count:1 with:NULL];
+}
+
+/* An application that starts comes to the front only if no other is active then, and only the active
+ * one can give its turn away.  So: take the turn, give it away, and have the files opened. */
+- open:(char **)files count:(int)n with:(const char *)app
+{
+    start *s = (start *)malloc(sizeof(start));
+    int i;
+
+    if (!s) return self;
+    s->app = app ? NXCopyStringBuffer(app) : NULL;
+    s->files = (char **)malloc((n + 1) * sizeof(char *));
+    s->n = n;
+    for (i = 0; i < n; i++) s->files[i] = NXCopyStringBuffer(files[i]);
+    if (![NXApp isActive]) [NXApp activateSelf:YES];
+    return [self perform:@selector(launch:) with:(id)s afterDelay:(int)(TURN * 1000) cancelPrevious:NO];
+}
+
+- launch:what
+{
+    start *s = (start *)what;
+    int i;
+
+    [NXApp deactivateSelf];
+    if (!la_open(program, s->app, s->files, s->n)) NXBeep();
+    for (i = 0; i < s->n; i++) free(s->files[i]);
+    free(s->files);
+    if (s->app) free(s->app);
+    free(s);
     return self;
 }
 
@@ -478,15 +527,22 @@ static int screens(sh_rect *r)
     job *todo = later;          /* another drag may begin while the Workspace Manager works */
     const char *clash = NULL, *in = NULL;
     int n = nlater, k, first, len, d, clashes = 0;
-    BOOL opened = NO, all = YES;
+    BOOL all = YES;
 
     later = NULL;
     nlater = 0;
     for (k = 0; k < n; k++) {
         if (!strcmp(todo[k].what, OPEN)) {
-            [NXApp activateSelf:YES];           /* only the active application can give its turn away */
-            if ([[Application workspace] openFile:todo[k].file withApplication:todo[k].with]) opened = YES;
-            else all = NO;
+            char **files = (char **)malloc((n - k) * sizeof(char *));
+
+            if (!files) { all = NO; continue; }
+            first = k;
+            files[0] = todo[k].file;
+            /* together, or the application might be started twice */
+            for (; k + 1 < n && !strcmp(todo[k + 1].what, OPEN) && !strcmp(todo[k + 1].with, todo[first].with); k++)
+                files[k + 1 - first] = todo[k + 1].file;
+            [self open:files count:k - first + 1 with:todo[first].with];
+            free(files);
             continue;
         }
         /* Files from one folder are one operation.  It would do nothing at all, and not say why, if
@@ -522,7 +578,6 @@ static int screens(sh_rect *r)
     } else if (!all) NXBeep();
     for (k = 0; k < n; k++) { free(todo[k].with); free(todo[k].file); }
     if (todo) free(todo);
-    if (opened) [NXApp deactivateSelf];
     return self;
 }
 
@@ -883,8 +938,22 @@ static int screens(sh_rect *r)
 }
 @end
 
+/* The second process of launch.h: asks for these to be opened, waits, and says whether they were. */
+static int open_all(const char *app, char **files, int n)
+{
+    id ws = [Application workspace];
+    int i, bad = 0;
+
+    for (i = 0; i < n; i++)
+        if (strcmp(app, "-") ? ![ws openFile:files[i] withApplication:app]
+            : sh_is_app(files[i]) ? ![ws launchApplication:files[i]] : ![ws openFile:files[i]]) bad = 1;
+    return bad;
+}
+
 int main(int argc, char *argv[])
 {
+    program = argv[0];
+    if (argc > 3 && !strcmp(argv[1], LA_FLAG)) return open_all(argv[2], argv + 3, argc - 3);
     [Application new];
     controller = [[Controller alloc] init];
     [NXApp setDelegate:controller];

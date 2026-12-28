@@ -43,11 +43,11 @@ Manager's preferences.
 
 ## Installing
 
-`Tabbycat-0.7-NS33-NIHS.tar.gz` is for NeXTSTEP 3.3 on NeXT, Intel, HP PA-RISC and SPARC; `Tabbycat-0.7-OS42-NIS.tar.gz`
+`Tabbycat-0.7.1-NS33-NIHS.tar.gz` is for NeXTSTEP 3.3 on NeXT, Intel, HP PA-RISC and SPARC; `Tabbycat-0.7.1-OS42-NIS.tar.gz`
 is for OPENSTEP 4.2 on NeXT, Intel and SPARC. Both are on the
 [releases page](https://github.com/jadenekotenshi/Tabbycat/releases). On the machine itself:
 
-    gzip -dc Tabbycat-0.7-NS33-NIHS.tar.gz | tar xf -
+    gzip -dc Tabbycat-0.7.1-NS33-NIHS.tar.gz | tar xf -
 
 Then double-click `Tabbycat.pkg` for the Installer. It puts Tabbycat in `/LocalApps`, for the processor of that machine
 unless more are chosen.
@@ -71,22 +71,25 @@ machine.
 - `core/track.c`: following files that are moved. Each item's disk and inode number are kept with it. Every three
   seconds the shelf looks whether the files are there; for one that is not, it searches its disk for the number, from the
   old place outwards, 40 ms at a time. For a deleted file that means the whole disk, once, which can take minutes.
+- `core/launch.c`: opening things. The Workspace Manager answers only when the application is up, so a second, short-lived
+  Tabbycat process asks and waits, while the shelf carries on.
 - `ui/draw.m`: the drawing, in PostScript operators that both systems have.
 - `nextstep/Tabbycat.m`, `openstep/Tabbycat.m`: the window, mouse, dragging, menus. The same program twice, as the
   two Application Kits share no class names. A change to one usually belongs in the other.
 
-Three things learned on the machines:
+Four things learned on the machines:
 
 - While something is dragged over the shelf, the Workspace Manager waits for our answer. Asking it anything then (an
   icon, say) leaves both waiting for each other. So nothing is asked before the drag is over: see `dragging`.
 - An application that opens a file comes to the front only if the one that asked was active and steps back. After a drag
-  from the File Viewer that is not us, so we become active first: see `doLater`.
+  from the File Viewer that is not us, so we become active first: see `open`.
+- An icon comes in whatever size its maker chose, and has to be scaled to 48 by 48 here.
 - On 3.3, views in a new window do not draw until the *window* has been sent `display`.
 
 ## State
 
-Version 0.7. It works on NeXTSTEP 3.3 on HP PA-RISC and Intel, and on OPENSTEP 4.2 on NeXT, Intel and SPARC. The
-NeXTSTEP 3.3 build for NeXT and SPARC links, but hasn't been tried.
+Version 0.7.1, tried on Intel in emulators so far. Version 0.7 works on NeXTSTEP 3.3 on HP PA-RISC and Intel, and on
+OPENSTEP 4.2 on NeXT, Intel and SPARC. The NeXTSTEP 3.3 build for NeXT and SPARC links, but hasn't been tried.
 
 More than one screen has been tried only by letting Tabbycat take the parts of one screen for several, never with real
 ones.

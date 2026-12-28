@@ -14,9 +14,10 @@
 #include <sys/stat.h>
 #include "../core/shelf.h"
 #include "../core/track.h"
+#include "../core/launch.h"
 #include "../ui/draw.h"
 
-#define VERSION "0.7"
+#define VERSION "0.7.1"
 #define HOVER   0.6             /* seconds over a tab, while dragging, before it comes to the front */
 #define WATCH   3.0             /* seconds between looks at whether the files are still there */
 #define SLICE   40              /* a search for a lost one works this many milliseconds, */
@@ -24,11 +25,13 @@
 #define PEEK    0.1             /* seconds between looks at the pointer, when hiding */
 #define LINGER  0.7             /* seconds the shelf stays after the pointer has left */
 #define STEPS   6               /* of the slide in and out */
+#define TURN    0.2             /* seconds for becoming the active application to take effect */
 
 extern int access(const char *path, int mode);
 extern int mkdir(const char *path, int mode);
 
 static shelf *sh;
+static char *program;                   /* this one's path */
 static NSFont *fonts[2];
 static NSMutableDictionary *icons;      /* path -> NSImage */
 static NSMutableSet *stale;             /* paths whose icon was asked for while the file was missing */
@@ -44,6 +47,17 @@ static NSMutableSet *folders;           /* paths that are folders to the user: n
 static NSMutableArray *later;           /* what to do, with what, a file; again and again: for after the drag */
 #define OPEN @"open"                    /* or one of the Workspace Manager's operations */
 
+/* An icon is as large as whoever made it liked, and the Workspace Manager hands it over like that. */
+static void fit(NSImage *im)
+{
+    NSSize z = [im size];
+    float most = z.width > z.height ? z.width : z.height;
+
+    if (most <= SH_ICON) return;
+    [im setScalesWhenResized:YES];
+    [im setSize:NSMakeSize(z.width * SH_ICON / most, z.height * SH_ICON / most)];
+}
+
 static NSImage *icon_for(NSString *path)
 {
     NSImage *im = [icons objectForKey:path];
@@ -51,7 +65,10 @@ static NSImage *icon_for(NSString *path)
 
     if (!im && !dragging) {
         im = [[NSWorkspace sharedWorkspace] iconForFile:path];
-        if (im) [icons setObject:im forKey:path];
+        if (im) {
+            fit(im);
+            [icons setObject:im forKey:path];
+        }
         [folders removeObject:path];
         if ([[NSWorkspace sharedWorkspace] getInfoForFile:path application:&app type:&type] &&
             ([type isEqualToString:NSDirectoryFileType] || [type isEqualToString:NSFilesystemFileType]))
@@ -128,6 +145,7 @@ static dr_front front = { use_font, text_width, file_exists, draw_icon };
 - (void)resize;
 - (void)selectTab:(int)t;
 - (void)openItem:(int)i;
+- (void)open:(NSArray *)files with:(NSString *)app;
 @end
 
 @interface Controller : NSObject
@@ -181,6 +199,7 @@ static NSString *shelfFile;
 {
     int r, t, i, n = 0;
 
+    if (la_failed()) NSBeep();                  /* something could not be opened */
     if (!dragging && !over && !clicking) {
         if (!search || ++slices * PAUSE >= WATCH) {
             slices = 0;
@@ -283,7 +302,6 @@ static int screens(sh_rect *r)
 - (void)openItem:(int)i
 {
     NSString *p;
-    BOOL ok;
 
     if (i < 0 || i >= sh->tabs[sh->current].nitems) return;
     p = [NSString stringWithCString:sh->tabs[sh->current].items[i].path];
@@ -292,10 +310,29 @@ static int screens(sh_rect *r)
         NSBeep();
         return;
     }
-    if (sh_is_app([p cString])) ok = [[NSWorkspace sharedWorkspace] launchApplication:p];
-    else ok = [[NSWorkspace sharedWorkspace] openFile:p];
-    if (!ok) NSBeep();
-    else [NSApp deactivate];                    /* the other application's turn */
+    [self open:[NSArray arrayWithObject:p] with:nil];
+}
+
+/* An application that starts comes to the front only if no other is active then, and only the active
+ * one can give its turn away.  So: take the turn, give it away, and have the files opened. */
+- (void)open:(NSArray *)files with:(NSString *)app
+{
+    if (![NSApp isActive]) [NSApp activateIgnoringOtherApps:YES];
+    [self performSelector:@selector(launch:) withObject:[NSArray arrayWithObjects:files, app, nil] afterDelay:TURN];
+}
+
+- (void)launch:(NSArray *)what
+{
+    NSArray *files = [what objectAtIndex:0];
+    char *app = [what count] > 1 ? (char *)[[what objectAtIndex:1] cString] : NULL;
+    int i, n = [files count];
+    char **names = (char **)malloc((n + 1) * sizeof(char *));
+
+    if (!names) return;
+    for (i = 0; i < n; i++) names[i] = (char *)[[files objectAtIndex:i] cString];
+    [NSApp deactivate];
+    if (!la_open(program, app, names, n)) NSBeep();
+    free(names);
 }
 
 /* ---- dragging from the shelf ---- */
@@ -413,7 +450,7 @@ static int screens(sh_rect *r)
 {
     NSArray *todo = [later autorelease];
     NSWorkspace *ws = [NSWorkspace sharedWorkspace];
-    BOOL opened = NO, all = YES;
+    BOOL all = YES;
     unsigned k, n = [todo count], clashes = 0;
     NSString *clash = nil;
 
@@ -422,9 +459,12 @@ static int screens(sh_rect *r)
         NSString *what = [todo objectAtIndex:k], *with = [todo objectAtIndex:k + 1], *file = [todo objectAtIndex:k + 2];
 
         if ([what isEqualToString:OPEN]) {
-            [NSApp activateIgnoringOtherApps:YES];      /* only the active application can give its turn away */
-            if ([ws openFile:file withApplication:with]) opened = YES;
-            else all = NO;
+            NSMutableArray *files = [NSMutableArray arrayWithObject:file];
+
+            /* together, or the application might be started twice */
+            for (; k + 5 < n && [[todo objectAtIndex:k + 3] isEqualToString:OPEN] && [[todo objectAtIndex:k + 4] isEqualToString:with]; k += 3)
+                [files addObject:[todo objectAtIndex:k + 5]];
+            [self open:files with:with];
         } else {
             NSString *dir = [file stringByDeletingLastPathComponent];
             NSMutableArray *names = [NSMutableArray array];
@@ -448,7 +488,6 @@ static int screens(sh_rect *r)
         if (clashes == 1) NSRunAlertPanel(@"Tabbycat", @"%@.  The file has been left where it was.", @"OK", nil, nil, clash);
         else NSRunAlertPanel(@"Tabbycat", @"%@, and so on for %d files.  They have been left where they were.", @"OK", nil, nil, clash, (int)clashes);
     } else if (!all) NSBeep();
-    if (opened) [NSApp deactivate];
 }
 
 - (void)settleSoon:(NSTimeInterval)delay
@@ -792,10 +831,27 @@ static int screens(sh_rect *r)
 }
 @end
 
+/* The second process of launch.h: asks for these to be opened, waits, and says whether they were. */
+static int open_all(const char *app, char **files, int n)
+{
+    NSWorkspace *ws = [NSWorkspace sharedWorkspace];
+    int i, bad = 0;
+
+    for (i = 0; i < n; i++) {
+        NSString *file = [NSString stringWithCString:files[i]];
+
+        if (strcmp(app, "-") ? ![ws openFile:file withApplication:[NSString stringWithCString:app]]
+            : sh_is_app(files[i]) ? ![ws launchApplication:file] : ![ws openFile:file]) bad = 1;
+    }
+    return bad;
+}
+
 int main(int argc, char *argv[])
 {
     NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
 
+    program = argv[0];
+    if (argc > 3 && !strcmp(argv[1], LA_FLAG)) return open_all(argv[2], argv + 3, argc - 3);
     [NSApplication sharedApplication];
     controller = [[Controller alloc] init];
     [NSApp setDelegate:controller];
