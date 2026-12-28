@@ -44,7 +44,8 @@ Manager's preferences.
 ## Installing
 
 `Tabbycat-0.7-NS33-NIHS.tar.gz` is for NeXTSTEP 3.3 on NeXT, Intel, HP PA-RISC and SPARC; `Tabbycat-0.7-OS42-NIS.tar.gz`
-is for OPENSTEP 4.2 on NeXT, Intel and SPARC. On the machine itself:
+is for OPENSTEP 4.2 on NeXT, Intel and SPARC. Both are on the
+[releases page](https://github.com/jadenekotenshi/Tabbycat/releases). On the machine itself:
 
     gzip -dc Tabbycat-0.7-NS33-NIHS.tar.gz | tar xf -
 
@@ -84,9 +85,8 @@ Three things learned on the machines:
 
 ## State
 
-Version 0.7. Tried on Intel, in emulators: NeXTSTEP 3.3 at 1024x768 in four greys, OPENSTEP 4.2 at 1280x1024 in
-colour. The fat builds link for every processor (3.3: m68k, Intel, HP PA-RISC and SPARC; 4.2: m68k, Intel and SPARC),
-but only Intel has been run.
+Version 0.7. It works on NeXTSTEP 3.3 on HP PA-RISC and Intel, and on OPENSTEP 4.2 on NeXT, Intel and SPARC. The
+NeXTSTEP 3.3 build for NeXT and SPARC links, but hasn't been tried.
 
 More than one screen has been tried only by letting Tabbycat take the parts of one screen for several, never with real
 ones.
