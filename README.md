@@ -46,7 +46,9 @@ With the system's own `make` and `cc`:
     make -f Makefile.nextstep       # NeXTSTEP 3.3
     make -f Makefile.openstep       # OPENSTEP 4.2
 
-then `... install` for `/LocalApps`, or `... fat` for every processor. `make test` runs the core's tests on any
+then `... install` for `/LocalApps`, or `... fat` for every processor. For a fat build on 4.2 the system itself
+must have been installed for every processor: the developer tools and libraries, then User Patch 4 and Developer
+Patch 4, whose AppKit and Foundation replace those before them. `make test` runs the core's tests on any
 machine.
 
 ## How it is made
@@ -70,8 +72,8 @@ Three things learned on the machines:
 ## State
 
 Version 0.6. Tried on Intel, in emulators: NeXTSTEP 3.3 at 1024x768 in four greys, OPENSTEP 4.2 at 1280x1024 in
-colour. The fat build for 3.3 links for all four processors, but only Intel has been run. The fat build for 4.2 has
-been compiled, not linked: the test system had Intel frameworks only.
+colour. The fat builds link for every processor (3.3: m68k, Intel, HP PA-RISC and SPARC; 4.2: m68k, Intel and SPARC),
+but only Intel has been run.
 
 Not there yet: a second screen.
 
